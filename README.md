@@ -134,14 +134,15 @@ To install and run the server locally:
 git clone https://github.com/al4xdev/alex-tavern.git
 cd alex-tavern
 
-# Install dependencies and generate default config (requires 'uv')
-./install.sh
-
-# Start the server (runs on port 8889)
+# Install if needed, then start the server (requires 'uv', runs on port 8889)
 ./start.sh
 ```
 
-Open the gear menu to choose the AI engine and edit its server-owned settings. The install script
+Use `./start.sh --install` to install without starting the server, or to rerun installation.
+A successful installation creates the gitignored `.installed` marker; subsequent local starts
+skip installation while that file exists. `./start.sh --help` lists all modes.
+
+Open the gear menu to choose the AI engine and edit its server-owned settings. Installation
 installs and activates the reviewed **Before the War** Experience, then creates
 `.data/config.json`; provider configuration and API keys live only there, never in browser storage.
 llama.cpp remains available as a local engine, while DeepSeek uses

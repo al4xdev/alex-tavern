@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+.installed
 .env
 *.egg-info/
 dist/

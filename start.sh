@@ -4,17 +4,21 @@ set -eu
 
 IMAGE_NAME="ghcr.io/al4xdev/alex-tavern:latest"
 CONTAINER_NAME="alex-tavern"
+INSTALL_MARKER=".installed"
 
 show_help() {
     cat <<EOF
 Usage:
   $0
+  $0 --install
   $0 --docker
   $0 --entrypoint COMMAND [ARGS...]
   $0 --help
 
 Modes:
-  No arguments    Start locally with uv on port 8889.
+  No arguments    Install if needed, then start locally on port 8889.
+  --install       Install dependencies and set up the default Experience.
+                  Create .installed on success, without starting the server.
   --docker        Pull the latest image and start the Docker container.
   --entrypoint    Check data directory permissions and execute COMMAND.
                   Used automatically inside the Docker image.
@@ -22,6 +26,7 @@ Modes:
 
 Examples:
   $0
+  $0 --install
   $0 --docker
   $0 --entrypoint python -m src.supervisor --host 0.0.0.0 --port 8889
 EOF
@@ -42,7 +47,23 @@ require_command() {
     command -v "$1" >/dev/null 2>&1 || fail "Required command '$1' was not found in PATH."
 }
 
+install_local() {
+    require_command uv
+    echo "Installing Alex Tavern..."
+    echo "Creating virtual environment and installing dependencies..."
+    uv sync
+
+    echo "Setting up the default Experience and configuration..."
+    uv run python -c "from src.runtime_bootstrap import prepare_runtime_config; prepare_runtime_config()"
+
+    touch "$INSTALL_MARKER"
+    echo "Installation completed successfully. Run ./start.sh to start the server."
+}
+
 start_local() {
+    if [ ! -f "$INSTALL_MARKER" ]; then
+        install_local
+    fi
     require_command uv
     exec uv run python -m src.supervisor --host 0.0.0.0 --port 8889
 }
@@ -109,6 +130,10 @@ main() {
     fi
 
     case "$1" in
+        --install)
+            [ "$#" -eq 1 ] || usage_error "--install does not accept additional arguments."
+            install_local
+            ;;
         -h|--help)
             [ "$#" -eq 1 ] || usage_error "$1 does not accept additional arguments."
             show_help
