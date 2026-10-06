@@ -45,7 +45,69 @@ from src.store.sessions import delete_session, load_game, session_debug_path
 from tests.factories import director_beat
 from tools.plugin_author import pack_plugin, scaffold_plugin
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "plugins" / "examples"
+
+@pytest.fixture
+def plugin_packages(tmp_path: Path) -> dict[str, Path]:
+    """Build only the packages needed to exercise core lifecycle contracts."""
+    packages = {}
+    backends = {
+        "turn_counter": """def setup(context) -> None:
+    def count_turn(game, hook_context):
+        state = game.plugin_state.setdefault(context.plugin_id, {})
+        state["commits"] = int(state.get("commits", 0)) + 1
+        return game
+
+    context.filter("turn.before_commit", count_turn)
+""",
+        "crash_test": """def setup(context) -> None:
+    def crash(game, hook_context):
+        game.plugin_state[context.plugin_id] = {"must_not_commit": True}
+        raise RuntimeError("intentional test-plugin crash")
+
+    context.filter("turn.before_commit", crash)
+""",
+        "frontend_stub": "def setup(context):\n    pass\n",
+    }
+    for name, backend in backends.items():
+        package = tmp_path / "plugin-packages" / name
+        package.mkdir(parents=True)
+        plugin_id = {
+            "turn_counter": "dev.test.turn-counter",
+            "crash_test": "dev.test.crash-test",
+            "frontend_stub": "dev.test.frontend",
+        }[name]
+        frontend_entry = 'frontend = "frontend.js"' if name == "frontend_stub" else ""
+        priority = 1000 if name == "crash_test" else 10
+        manifest = f'''schema_version = 1
+id = "{plugin_id}"
+name = "{name} test fixture"
+version = "1.0.0"
+description = "Core plugin lifecycle test fixture"
+license = "MIT"
+authors = ["Tests"]
+permissions = ["session.state.write"]
+dependencies = []
+
+[entrypoints]
+backend = "backend.py"
+{frontend_entry}
+
+[order]
+priority = {priority}
+before = []
+after = []
+
+[python]
+dependencies = []
+'''
+        (package / "plugin.toml").write_text(manifest, encoding="utf-8")
+        (package / "backend.py").write_text(backend, encoding="utf-8")
+        if name == "frontend_stub":
+            (package / "frontend.js").write_text(
+                "export function activate(sdk) {}\n", encoding="utf-8"
+            )
+        packages[name] = package
+    return packages
 
 
 def _sec_headers() -> dict:
@@ -129,12 +191,14 @@ def _curate(artifact: Path, version: str) -> str:
     return sha256
 
 
-def test_reference_manifest_is_strict_and_current() -> None:
-    manifest = load_manifest(EXAMPLES / "openrouter_provider")
-    assert manifest.plugin_id == "dev.alex-tavern.openrouter"
+def test_manifest_is_strict_and_current(
+    plugin_packages: dict[str, Path],
+) -> None:
+    manifest = load_manifest(plugin_packages["frontend_stub"])
+    assert manifest.plugin_id == "dev.test.frontend"
     assert manifest.entrypoints.frontend == "frontend.js"
     invalid = tomllib.loads(
-        (EXAMPLES / "openrouter_provider" / "plugin.toml").read_text(encoding="utf-8")
+        (plugin_packages["frontend_stub"] / "plugin.toml").read_text(encoding="utf-8")
     )
     invalid["schema_version"] = 99
     with pytest.raises(ManifestError, match="schema_version"):
@@ -180,27 +244,30 @@ def test_dependency_version_constraints_are_semantic() -> None:
     assert compare_versions("2.0.0+build.2", "2.0.0+build.1") == 0
 
 
-def test_zip_install_activation_and_backend_boot(tmp_path: Path) -> None:
-    package = _pack(EXAMPLES / "turn_counter", tmp_path / "counter.zip")
+def test_zip_install_activation_and_backend_boot(
+    plugin_packages: dict[str, Path], tmp_path: Path
+) -> None:
+    package = _pack(plugin_packages["turn_counter"], tmp_path / "counter.zip")
     installed = install_zip(package)
-    assert installed["manifest"]["plugin_id"] == "dev.alex-tavern.turn-counter"
+    assert installed["manifest"]["plugin_id"] == "dev.test.turn-counter"
     assert len(installed_plugins()) == 1
-    pointer = activate("dev.alex-tavern.turn-counter")
+    pointer = activate("dev.test.turn-counter")
     assert pointer["sha256"] == installed["sha256"]
     assert active_pointers() == [pointer]
 
     runtime = PluginRuntime()
     runtime.boot()
-    assert "dev.alex-tavern.turn-counter" in runtime.loaded
+    assert "dev.test.turn-counter" in runtime.loaded
     assert runtime.disabled_for_boot == {}
 
 
 def test_zip_install_does_not_copy_filesystem_metadata(
+    plugin_packages: dict[str, Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Android denies copying SELinux xattrs from cache into private files."""
-    package = _pack(EXAMPLES / "turn_counter", tmp_path / "counter.zip")
+    package = _pack(plugin_packages["turn_counter"], tmp_path / "counter.zip")
 
     def deny_copystat(*args: object, **kwargs: object) -> None:
         raise PermissionError(errno.EACCES, "metadata copy denied")
@@ -214,22 +281,23 @@ def test_zip_install_does_not_copy_filesystem_metadata(
 
 
 def test_plugin_restart_waits_for_explicit_endpoint(
+    plugin_packages: dict[str, Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    package = _pack(EXAMPLES / "turn_counter", tmp_path / "counter.zip")
+    package = _pack(plugin_packages["turn_counter"], tmp_path / "counter.zip")
     installed = install_zip(package)
     restart_requests: list[bool] = []
     # Patch where the route USES them, not where they are defined.
     monkeypatch.setattr(main, "request_restart", lambda: restart_requests.append(True) or True)
     monkeypatch.setattr(main, "rebuild_environment", lambda pointers=None: {"locked": []})
     activated = main.activate_plugin(
-        "dev.alex-tavern.turn-counter",
+        "dev.test.turn-counter",
         main.PluginActivationRequest(
             version=installed["manifest"]["version"], sha256=installed["sha256"]
         ),
     )
-    deactivated = main.deactivate_plugin("dev.alex-tavern.turn-counter")
+    deactivated = main.deactivate_plugin("dev.test.turn-counter")
 
     assert activated["restart"] is True
     assert deactivated["restart"] is True
@@ -270,10 +338,12 @@ async def test_external_zip_can_be_inspected_without_installing(tmp_path: Path) 
     assert installed_plugins() == []
 
 
-def test_curated_install_requires_the_catalog_hash() -> None:
+def test_curated_install_requires_the_catalog_hash(
+    plugin_packages: dict[str, Path],
+) -> None:
     artifacts = PLUGIN_HUB_DIR / "artifacts"
     artifacts.mkdir(parents=True)
-    artifact = _pack(EXAMPLES / "openrouter_provider", artifacts / "openrouter.zip")
+    artifact = _pack(plugin_packages["frontend_stub"], artifacts / "frontend.zip")
     sha256 = hashlib.sha256(artifact.read_bytes()).hexdigest()
     (PLUGIN_HUB_DIR / "catalog.json").write_text(
         json.dumps(
@@ -281,9 +351,9 @@ def test_curated_install_requires_the_catalog_hash() -> None:
                 "schema_version": 1,
                 "plugins": [
                     {
-                        "id": "dev.alex-tavern.openrouter",
+                        "id": "dev.test.frontend",
                         "version": "1.0.0",
-                        "artifact": "artifacts/openrouter.zip",
+                        "artifact": "artifacts/frontend.zip",
                         "sha256": sha256,
                     }
                 ],
@@ -292,7 +362,7 @@ def test_curated_install_requires_the_catalog_hash() -> None:
         ),
         encoding="utf-8",
     )
-    installed = install_curated("dev.alex-tavern.openrouter", "1.0.0")
+    installed = install_curated("dev.test.frontend", "1.0.0")
     assert installed["sha256"] == sha256
 
 
@@ -359,10 +429,12 @@ def test_exact_curated_update_retains_old_version_for_rollback(tmp_path: Path) -
     assert {item["manifest"]["version"] for item in installed_plugins()} == {"1.0.0", "2.0.0"}
 
 
-def test_experience_switches_the_physical_active_set(tmp_path: Path) -> None:
+def test_experience_switches_the_physical_active_set(
+    plugin_packages: dict[str, Path], tmp_path: Path
+) -> None:
     for folder in ("turn_counter", "crash_test"):
-        install_zip(_pack(EXAMPLES / folder, tmp_path / f"{folder}.zip"))
-    activate("dev.alex-tavern.crash-test")
+        install_zip(_pack(plugin_packages[folder], tmp_path / f"{folder}.zip"))
+    activate("dev.test.crash-test")
     experience = {
         "schema_version": 1,
         "id": "clean-writing",
@@ -371,7 +443,7 @@ def test_experience_switches_the_physical_active_set(tmp_path: Path) -> None:
         "image": "preview.gif",
         "plugins": [
             {
-                "id": "dev.alex-tavern.turn-counter",
+                "id": "dev.test.turn-counter",
                 "version": "1.0.0",
                 "config": {"label": "clean"},
             }
@@ -380,15 +452,17 @@ def test_experience_switches_the_physical_active_set(tmp_path: Path) -> None:
     save_experience(experience)
     result = activate_experience("clean-writing")
     assert result["restart"] is True
-    assert [item["plugin_id"] for item in active_pointers()] == ["dev.alex-tavern.turn-counter"]
-    config_path = PLUGINS_DIR / "config" / "dev.alex-tavern.turn-counter.json"
+    assert [item["plugin_id"] for item in active_pointers()] == ["dev.test.turn-counter"]
+    config_path = PLUGINS_DIR / "config" / "dev.test.turn-counter.json"
     assert json.loads(config_path.read_text(encoding="utf-8"))["label"] == "clean"
 
 
-def test_experience_installs_missing_curated_dependency(tmp_path: Path) -> None:
+def test_experience_installs_missing_curated_dependency(
+    plugin_packages: dict[str, Path], tmp_path: Path
+) -> None:
     artifacts = PLUGIN_HUB_DIR / "artifacts"
     artifacts.mkdir(parents=True)
-    artifact = _pack(EXAMPLES / "turn_counter", artifacts / "counter.zip")
+    artifact = _pack(plugin_packages["turn_counter"], artifacts / "counter.zip")
     sha256 = hashlib.sha256(artifact.read_bytes()).hexdigest()
     (PLUGIN_HUB_DIR / "catalog.json").write_text(
         json.dumps(
@@ -396,7 +470,7 @@ def test_experience_installs_missing_curated_dependency(tmp_path: Path) -> None:
                 "schema_version": 1,
                 "plugins": [
                     {
-                        "id": "dev.alex-tavern.turn-counter",
+                        "id": "dev.test.turn-counter",
                         "version": "1.0.0",
                         "artifact": "artifacts/counter.zip",
                         "sha256": sha256,
@@ -416,7 +490,7 @@ def test_experience_installs_missing_curated_dependency(tmp_path: Path) -> None:
             "image": "",
             "plugins": [
                 {
-                    "id": "dev.alex-tavern.turn-counter",
+                    "id": "dev.test.turn-counter",
                     "version": "1.0.0",
                     "config": {},
                 }
@@ -427,19 +501,19 @@ def test_experience_installs_missing_curated_dependency(tmp_path: Path) -> None:
     result = activate_experience("auto-install")
 
     assert [item["manifest"]["plugin_id"] for item in result["installed"]] == [
-        "dev.alex-tavern.turn-counter"
+        "dev.test.turn-counter"
     ]
-    assert [pointer["plugin_id"] for pointer in active_pointers()] == [
-        "dev.alex-tavern.turn-counter"
-    ]
+    assert [pointer["plugin_id"] for pointer in active_pointers()] == ["dev.test.turn-counter"]
 
 
-def test_uninstall_removes_cache_and_matching_activation(tmp_path: Path) -> None:
-    installed = install_zip(_pack(EXAMPLES / "turn_counter", tmp_path / "counter.zip"))
-    activate("dev.alex-tavern.turn-counter")
+def test_uninstall_removes_cache_and_matching_activation(
+    plugin_packages: dict[str, Path], tmp_path: Path
+) -> None:
+    installed = install_zip(_pack(plugin_packages["turn_counter"], tmp_path / "counter.zip"))
+    activate("dev.test.turn-counter")
 
     result = uninstall(
-        "dev.alex-tavern.turn-counter",
+        "dev.test.turn-counter",
         installed["manifest"]["version"],
         installed["sha256"],
     )
@@ -449,16 +523,18 @@ def test_uninstall_removes_cache_and_matching_activation(tmp_path: Path) -> None
     assert active_pointers() == []
     with pytest.raises(PluginInstallError, match="not found"):
         uninstall(
-            "dev.alex-tavern.turn-counter",
+            "dev.test.turn-counter",
             installed["manifest"]["version"],
             installed["sha256"],
         )
 
 
-def test_concurrent_uninstall_leaves_one_clean_result(tmp_path: Path) -> None:
-    installed = install_zip(_pack(EXAMPLES / "turn_counter", tmp_path / "counter.zip"))
+def test_concurrent_uninstall_leaves_one_clean_result(
+    plugin_packages: dict[str, Path], tmp_path: Path
+) -> None:
+    installed = install_zip(_pack(plugin_packages["turn_counter"], tmp_path / "counter.zip"))
     selection = (
-        "dev.alex-tavern.turn-counter",
+        "dev.test.turn-counter",
         installed["manifest"]["version"],
         installed["sha256"],
     )

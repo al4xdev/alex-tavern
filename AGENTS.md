@@ -272,9 +272,10 @@ a third-party ZIP is the responsibility of whoever installs it.
 - the `narrator.call` and `character.call` wrappers may replace the whole operation;
 - the supervisor must be Uvicorn's real parent in order to swap the Python process.
 
-The SDK and the machine-readable contracts live in `src/plugins/`. Examples and the authoring CLI
-live in `plugins/examples/` and `tools/plugin_author.py`. The curated hub/MCP is a separate
-repository; the MCP has no Git or publishing tools.
+The SDK and the machine-readable contracts live in `src/plugins/`. Core lifecycle tests build
+minimal plugin packages in temporary directories in `tests/test_plugins.py`; the authoring CLI
+lives in `tools/plugin_author.py`. Maintained plugin examples and the curated hub/MCP live in the
+separate `alex-tavern-plugins` repository; the MCP has no Git or publishing tools.
 
 ### The hub workspace, for agents
 

@@ -1002,7 +1002,9 @@ every attempt as `plugin:<plugin_id>` with the current session and turn. The cur
 Writing** Experience uses this gateway to correct grammar in speech, private thought, and action
 before authoritative history, while preserving language, meaning, and character voice.
 
-Reference packages live in `plugins/examples`. Authoring commands are available through
+Core lifecycle tests build minimal plugin packages in temporary directories; maintained
+plugin examples live in the dedicated `alex-tavern-plugins` repository. Authoring commands are
+available through
 `uv run python -m tools.plugin_author`; the separate curated-hub scaffold at
 `../alex-tavern-plugins` includes source, deterministic artifacts, an animated Experience preview,
 documentation, and a stdio MCP with contract, scaffold, validate, test, pack, and trace tools. It
@@ -1428,7 +1430,8 @@ remains an empirical and language-sensitive concern.
 
 A third OpenAI-compatible backend should normally be a plugin containing backend and frontend
 adapters, not branches in agents or the harness. The built-in adapters remain useful as the
-zero-plugin baseline; OpenRouter under `plugins/examples/openrouter_provider/` is the reference:
+zero-plugin baseline; OpenRouter under `plugins/openrouter_provider/` in the dedicated
+`alex-tavern-plugins` repository is the reference:
 
 1. Scaffold a package with backend and frontend entrypoints.
 2. Implement `ProviderAdapter` in the plugin and register it during `setup(context)`.

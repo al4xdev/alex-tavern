@@ -1,1 +1,0 @@
-"""Crash-containment reference plugin."""
