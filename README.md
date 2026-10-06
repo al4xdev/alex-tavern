@@ -162,7 +162,7 @@ banner, so an intentionally unpushed checkout does not obscure the interface.
 On Linux, the helper script is the shortest path:
 
 ```bash
-./start_docker.sh
+./start.sh --docker
 ```
 
 It creates or reuses the repository's `.data/` directory, pulls
@@ -170,6 +170,9 @@ It creates or reuses the repository's `.data/` directory, pulls
 `.data` at `/app/.data`, and starts the application in the background with host networking. Open
 <http://localhost:8889> after it starts. Because the container adopts the current Unix UID/GID,
 the mounted files remain owned by the local user.
+
+Inside the image, `start.sh --entrypoint command [args...]` checks write access to `.data/`
+and executes the container command. The Dockerfile configures this flag automatically.
 
 Windows users only need Docker Desktop and can run the published image directly from PowerShell;
 no Python or `uv` installation is required:
@@ -1461,7 +1464,7 @@ in `.data/config.json` (gitignored); edit it through the gear menu or directly w
 stopped. Mutable scenario templates live under `.data/scenarios/` and link characters from the
 character library; they do not duplicate character sheets.
 
-For a containerized installation, run `./start_docker.sh` on Linux or use the Docker Desktop
+For a containerized installation, run `./start.sh --docker` on Linux or use the Docker Desktop
 command from [Docker](#-docker).
 
 Once `./start.sh` has brought up the backend, the same responsive client opens directly into its

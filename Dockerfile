@@ -30,7 +30,7 @@ COPY --from=builder --chown=appuser:appgroup /app /app
 RUN mkdir -p /app/.data && chown -R appuser:appgroup /app/.data
 
 # Make sure entrypoint script is executable
-RUN chmod +x /app/entrypoint.sh
+RUN chmod +x /app/start.sh
 
 ENV PATH="/app/.venv/bin:$PATH"
 
@@ -44,7 +44,7 @@ VOLUME [ "/app/.data" ]
 USER appuser
 
 # Define the entrypoint
-ENTRYPOINT ["/app/entrypoint.sh"]
+ENTRYPOINT ["/app/start.sh", "--entrypoint"]
 
 # Run the supervisor so Experience/plugin switches replace the Python child.
 CMD ["python", "-m", "src.supervisor", "--host", "0.0.0.0", "--port", "8889"]
