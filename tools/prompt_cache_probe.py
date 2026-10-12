@@ -122,7 +122,7 @@ async def run_probe(
         "session_id": session_id,
         "provider": provider,
         "api_base": provider_config.get("api_base", ""),
-        "api_key": provider_config.get("api_key", ""),
+        "provider_config": dict(provider_config),
         "thinking_enabled": provider_config.get("thinking_enabled", False),
     }
     server_info: dict[str, Any] | None = None

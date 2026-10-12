@@ -235,6 +235,11 @@ def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
     with _config_lock:
         if not path.exists():
             config = deepcopy(DEFAULT_CONFIG)
+            # Plugins register providers during boot, after this module imports.
+            config["providers"] = {
+                name: deepcopy(adapter.config_defaults)
+                for name, adapter in provider_adapters().items()
+            }
             write_json(path, config)
             return config
         return validate_config(_read_config_object(path))
@@ -298,7 +303,7 @@ def llm_request_options(config: dict[str, Any]) -> dict[str, Any]:
     return {
         "provider": config.get("provider", "llama_cpp"),
         "api_base": config.get("api_base", ""),
-        "api_key": config.get("api_key", ""),
+        "provider_config": deepcopy(config),
         "thinking_enabled": config.get("thinking_enabled", False),
     }
 

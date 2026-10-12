@@ -6,7 +6,7 @@ import argparse
 import json
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -81,10 +81,13 @@ class DebugApiClient:
         *,
         payload: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> Any:
         client = self._roleplay if service == "Roleplay" else self._replay
         try:
-            response = await client.request(method, path, json=payload, params=params)
+            response = await client.request(
+                method, path, json=payload, params=params, headers=headers
+            )
         except httpx.TimeoutException as exc:
             raise ToolError(f"{service} request timed out: {method} {path}") from exc
         except httpx.RequestError as exc:
@@ -218,6 +221,23 @@ class DebugApiClient:
             ),
         )
 
+    async def replay_call(self, session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Dispatch through the authenticated owner; bootstrap is not OAuth."""
+        bootstrap = await self._request("Roleplay", "GET", "/bootstrap")
+        token = bootstrap.get("access_token") if isinstance(bootstrap, dict) else None
+        if not isinstance(token, str) or not token:
+            raise ToolError("Roleplay bootstrap returned no local access token")
+        return cast(
+            dict[str, Any],
+            await self._request(
+                "Roleplay",
+                "POST",
+                f"/session/{session_id}/replay",
+                payload=payload,
+                headers={"x-tavern-token": token},
+            ),
+        )
+
     async def mutate_session(self, session_id: str, operation: str) -> dict[str, Any]:
         if operation not in {"suggest", "undo", "compact", "restore_compaction"}:
             raise ToolError(f"Unsupported session operation: {operation}")
@@ -258,7 +278,6 @@ def _require_destructive_confirmation(operation: str, confirm: bool) -> None:
 # the active provider, with small prompt edits, without hand-building payloads.
 
 MAX_REPLAY_RUNS = 5
-SCHEMA_TAIL_MARKER = "\n\nReturn only one JSON object"
 
 
 def _load_recorded_calls(session_id: str) -> list[dict[str, Any]]:
@@ -298,38 +317,6 @@ def _find_recorded_call(
         raise ToolError(
             f"occurrence {occurrence} out of range: {len(matches)} matching call(s)"
         ) from exc
-
-
-def _apply_system_edits(
-    messages: list[dict[str, Any]],
-    *,
-    append_to_system: str = "",
-    replace_old: str = "",
-    replace_new: str = "",
-) -> list[dict[str, Any]]:
-    """Edit the system message, keeping any embedded schema tail last.
-
-    ``append_to_system`` lands at the END of the instruction body (before the
-    "Return only one JSON object" tail) - the validated position for new rules.
-    ``replace_old`` must occur exactly once in the instruction body.
-    """
-    edited = cast(list[dict[str, Any]], json.loads(json.dumps(messages)))
-    if not (append_to_system or replace_old):
-        return edited
-    if not edited or edited[0].get("role") != "system":
-        raise ToolError("recorded call has no system message to edit")
-    head, tail_marker, tail = edited[0]["content"].partition(SCHEMA_TAIL_MARKER)
-    if replace_old:
-        if head.count(replace_old) != 1:
-            raise ToolError(
-                f"replace_old must occur exactly once in the system message; "
-                f"found {head.count(replace_old)}"
-            )
-        head = head.replace(replace_old, replace_new)
-    if append_to_system:
-        head = head.rstrip("\n") + "\n" + append_to_system.strip("\n") + "\n"
-    edited[0]["content"] = head + tail_marker + tail
-    return edited
 
 
 def create_mcp_server(
@@ -494,6 +481,7 @@ def create_mcp_server(
         replace_new: str = "",
         runs: int = 1,
         max_tokens: int = 0,
+        transport: Literal["http", "curl"] = "http",
     ) -> dict[str, Any]:
         """Fire a recorded LLM call at the ACTIVE provider, optionally editing the system prompt.
 
@@ -503,45 +491,24 @@ def create_mcp_server(
         """
         if not 1 <= runs <= MAX_REPLAY_RUNS:
             raise ToolError(f"runs must be between 1 and {MAX_REPLAY_RUNS}")
-        from src.config import llm_request_options, load_config, resolve_active_config
-        from src.llm import client as llm_client
-
-        record = _find_recorded_call(session_id, agent, turn_number, occurrence)
-        request = record["request"]
-        messages = _apply_system_edits(
-            request.get("messages", []),
-            append_to_system=append_to_system,
-            replace_old=replace_old,
-            replace_new=replace_new,
+        # The live backend is the sole owner of the rotating OAuth grant.
+        return cast(
+            dict[str, Any],
+            await debug_api.replay_call(
+                session_id,
+                payload={
+                    "agent": agent,
+                    "turn_number": turn_number,
+                    "occurrence": occurrence,
+                    "append_to_system": append_to_system,
+                    "replace_old": replace_old,
+                    "replace_new": replace_new,
+                    "runs": runs,
+                    "max_tokens": max_tokens,
+                    "transport": transport,
+                },
+            ),
         )
-        config = resolve_active_config(load_config())
-        options = llm_request_options(config)
-        outputs: list[dict[str, Any]] = []
-        async with httpx.AsyncClient() as http:
-            for _ in range(runs):
-                try:
-                    content = await llm_client.chat_completion(
-                        http,
-                        messages,
-                        model=config.get("model", ""),
-                        response_format=request.get("response_format"),
-                        max_tokens=max_tokens or int(request.get("max_tokens") or 1024),
-                        timeout=llm_client.resolve_llm_timeout(config),
-                        session_id=session_id,
-                        turn_number=record.get("turn_number") or 0,
-                        agent=f"mcp-replay:{agent}",
-                        **options,
-                    )
-                except Exception as exc:
-                    raise ToolError(f"provider call failed: {exc}") from exc
-                outputs.append({"chars": len(content), "content": content})
-        return {
-            "agent": record.get("agent"),
-            "turn_number": record.get("turn_number"),
-            "recorded_model": record.get("model"),
-            "active_model": config.get("model", ""),
-            "runs": outputs,
-        }
 
     return server
 

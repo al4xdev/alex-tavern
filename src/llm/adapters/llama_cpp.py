@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
+
+import httpx
 
 from src.llm.adapters.base import (
     ParsedResponse,
     PreparedRequest,
+    ResolvedCredentials,
     extract_openai_response,
     nonnegative_int,
 )
@@ -46,8 +50,14 @@ class LlamaCppAdapter:
 
         require_loopback_or_lan(api_base)
 
-    def headers(self, api_key: str) -> dict[str, str] | None:  # noqa: ARG002
-        return None
+    async def resolve_credentials(
+        self,
+        client: httpx.AsyncClient,
+        provider_config: Mapping[str, Any],
+        *,
+        rejected: ResolvedCredentials | None = None,
+    ) -> ResolvedCredentials:
+        return ResolvedCredentials({}, (), False)
 
     def prepare_request(
         self,
@@ -55,8 +65,24 @@ class LlamaCppAdapter:
         response_format: dict[str, Any] | None,
         json_schema: dict[str, Any] | None,  # noqa: ARG002
         thinking_enabled: bool,  # noqa: ARG002
+        *,
+        model: str,
+        max_tokens: int,
     ) -> PreparedRequest:
-        return PreparedRequest(deepcopy(messages), response_format, {"cache_prompt": True})
+        messages = deepcopy(messages)
+        return PreparedRequest(
+            {
+                "model": model,
+                "messages": messages,
+                "max_tokens": max_tokens,
+                "stream": False,
+                "cache_prompt": True,
+                **({"response_format": response_format} if response_format is not None else {}),
+            },
+            messages,
+            response_format,
+            max_tokens,
+        )
 
     def extract_response(self, response: object) -> ParsedResponse:
         parsed = extract_openai_response(response)

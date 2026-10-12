@@ -10,9 +10,10 @@ queryable by turn: this file is the raw material for ``tools/replay_session.py``
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote, quote_plus
 
 from src.llm.tokens import estimate_prompt_tokens
 from src.store.locks import append_lock
@@ -62,6 +63,34 @@ def read_entries(session_id: str, limit: int) -> list[dict[str, Any]]:
             if isinstance(value, dict):
                 entries.append(value)
         return entries
+
+
+def read_entries_page(session_id: str, offset: int, limit: int) -> dict[str, Any]:
+    """Read an append-only prefix page without silently dropping analysis evidence."""
+    if offset < 0 or not 1 <= limit <= 1000:
+        raise ValueError("Debug pagination requires offset >= 0 and limit in 1..1000")
+    with append_lock(session_id):
+        path = session_debug_path(session_id)
+        entries: list[dict[str, Any]] = []
+        if not path.exists():
+            return {"entries": entries, "next_offset": None}
+        index = 0
+        with path.open(encoding="utf-8") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError:
+                    raise ValueError(f"Invalid debug record at line {line_number}") from None
+                if not isinstance(value, dict):
+                    raise ValueError(f"Invalid debug record at line {line_number}")
+                if index >= offset:
+                    if len(entries) == limit:
+                        return {"entries": entries, "next_offset": offset + limit}
+                    entries.append(value)
+                index += 1
+        return {"entries": entries, "next_offset": None}
 
 
 def log_turn_input(
@@ -179,6 +208,54 @@ class LlmCallRequest:
     # twice (task 54, finding 7).
     guard_retry: str = ""
     operation_id: str = ""
+    payload: dict[str, Any] = field(default_factory=dict)
+    sensitive_values: tuple[str, ...] = field(default=(), repr=False)
+
+
+def redact(value: Any, known_values: tuple[str, ...] = ()) -> Any:
+    """Redact nested secret fields and credentials echoed in arbitrary text."""
+    if isinstance(value, dict):
+        return {
+            redact(key, known_values): "[REDACTED]"
+            if str(key).lower().replace("-", "").replace("_", "")
+            in {
+                "apikey",
+                "accesstoken",
+                "refreshtoken",
+                "idtoken",
+                "authorization",
+                "clientsecret",
+                "devicecode",
+                "password",
+                "token",
+                "secret",
+                "cookie",
+                "setcookie",
+            }
+            else redact(item, known_values)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact(item, known_values) for item in value]
+    if isinstance(value, str):
+        variants = {
+            variant
+            for secret in known_values
+            if secret
+            for variant in (secret, quote(secret, safe=""), quote_plus(secret, safe=""))
+        }
+        for secret in sorted(variants, key=len, reverse=True):
+            value = value.replace(secret, "[REDACTED]")
+        # Structured content is often a JSON string rather than an object.
+        try:
+            structured = json.loads(value)
+        except (ValueError, TypeError):
+            return value
+        if isinstance(structured, (dict, list)):
+            safe = redact(structured, known_values)
+            if safe != structured:
+                return json.dumps(safe, ensure_ascii=False)
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +269,51 @@ class LlmCallOutcome:
     usage: dict[str, Any] | None = None
     cache_hit_tokens: int | None = None
     cache_miss_tokens: int | None = None
+    response_envelope: object | None = None
+
+
+def _redact_fragments(value: Any, secrets: tuple[str, ...]) -> None:
+    """A token split across streamed deltas must not be reconstructible in logs."""
+    deltas: list[tuple[dict, str]] = []
+
+    def contains_secret(text: str) -> bool:
+        return any(secret and secret in text for secret in secrets)
+
+    def visit(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, child in node.items():
+                if key == "delta" and isinstance(child, str):
+                    deltas.append((node, key))
+                else:
+                    visit(child)
+        elif isinstance(node, list):
+            parts = [
+                part
+                for part in node
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+            ]
+            if contains_secret("".join(part["text"] for part in parts)):
+                for part in parts:
+                    part["text"] = "[REDACTED]"
+            for child in node:
+                visit(child)
+
+    visit(value)
+    if contains_secret("".join(node[key] for node, key in deltas)):
+        for node, key in deltas:
+            node[key] = "[REDACTED]"
+
+
+def _response_evidence(value: object | None, secrets: tuple[str, ...]) -> dict | None:
+    """Keep bounded, redacted provider envelopes even when extraction fails."""
+    if value is None:
+        return None
+    safe = redact(value, secrets)
+    _redact_fragments(safe, secrets)
+    size = len(json.dumps(safe, ensure_ascii=False).encode("utf-8"))
+    if size > 4 * 1024 * 1024:
+        return {"capture": "omitted", "reason": "size_limit", "size_bytes": size}
+    return {"capture": "complete", "body": safe, "size_bytes": size}
 
 
 def log_llm_call(
@@ -209,23 +331,29 @@ def log_llm_call(
     if not session_id:
         return
     error = outcome.error
-    _emit(
-        session_id,
-        request.agent,
-        turn_number,
+
+    def emit(**fields: Any) -> None:
+        _emit(session_id, request.agent, turn_number, **redact(fields, request.sensitive_values))
+
+    emit(
         operation_id=request.operation_id,
         provider=request.provider,
         model=request.model,
         request={
+            "payload": request.payload,
             "messages": request.messages,
             "max_tokens": request.max_tokens,
             "response_format": request.response_format,
             "provider_options": {
                 "api_base": request.api_base,
                 "thinking_enabled": request.thinking_enabled,
+                "output_budget_supported": any(
+                    key in request.payload for key in ("max_tokens", "max_output_tokens")
+                ),
             },
         },
         response=outcome.content,
+        response_envelope=_response_evidence(outcome.response_envelope, request.sensitive_values),
         guard_retry=request.guard_retry,
         usage=outcome.usage,
         prompt_cache=(

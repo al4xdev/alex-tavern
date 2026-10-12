@@ -349,7 +349,21 @@ def exported_contract() -> dict[str, Any]:
     from src.models import SESSION_SCHEMA_VERSION
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
+        "lifecycle": {
+            "router": (
+                "context.register_router(APIRouter): local routes mounted at /plugins/<plugin_id>"
+            ),
+            "shutdown": (
+                "context.on_shutdown(async callback): reverse order, including setup failure"
+            ),
+            "frontend_request": (
+                "sdk.request(local_path, options): apiFetch, no-store, no external URLs or query"
+            ),
+            "boot": (
+                "Experience bootstrap, plugin adapters, persisted config validation, router mount"
+            ),
+        },
         # Which core produced this contract, so the hub can refuse a scaffold
         # generated against a different one instead of shipping a plugin that
         # registers hooks this build does not fire.

@@ -104,6 +104,7 @@ def test_llm_call_records_request_and_outcome_without_credentials() -> None:
     assert entry["request"]["provider_options"] == {
         "api_base": "https://api.deepseek.com/v1",
         "thinking_enabled": False,
+        "output_budget_supported": False,
     }
     assert entry["prompt_chars"] == len("hello")
     assert entry["error"] is None

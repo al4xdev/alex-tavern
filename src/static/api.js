@@ -38,8 +38,14 @@ async function withAccessToken(options = {}) {
     return { ...options, headers: { ...(options.headers || {}), 'X-Tavern-Token': token || '' } };
 }
 
-async function apiFetch(url, options = {}) {
-    const fullUrl = url.startsWith('http') ? url : `${BASE_URL}${url}`;
+export async function apiFetch(url, options = {}) {
+    // Never attach the control-plane token to an arbitrary origin or redirect.
+    if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')
+        || /[\\\\\s\x00-\x1f\x7f]/.test(url)) {
+        throw new Error('API requests require a local absolute path');
+    }
+    const fullUrl = `${BASE_URL}${url}`;
+    options = { ...options, redirect: 'error' };
     const prepared = await withAccessToken(options);
     let res = await fetch(fullUrl, prepared);
     if (res.status === 403 && UNSAFE_METHODS.has((options.method || 'GET').toUpperCase())) {

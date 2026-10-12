@@ -24,8 +24,8 @@ def bootstrap_marker_path() -> Path:
     return PLUGINS_DIR / "bootstrap.json"
 
 
-def prepare_runtime_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
-    """Apply the mandatory default Experience once, then load the config.
+def prepare_runtime_experience() -> None:
+    """Apply the mandatory default Experience before loading plugins or config.
 
     The marker file — not the configuration — records that the default
     Experience was installed, so the two concerns stay independent: the user's
@@ -58,4 +58,8 @@ def prepare_runtime_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
                     "applied_at": datetime.now(UTC).isoformat(),
                 },
             )
+
+
+def prepare_runtime_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
+    """Load config only after plugin adapters have registered during boot."""
     return load_config(path)

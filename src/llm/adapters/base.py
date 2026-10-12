@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlsplit
+
+import httpx
 
 
 class ApiBasePolicyError(ValueError):
@@ -69,10 +72,31 @@ def require_loopback_or_lan(api_base: str) -> None:
 class PreparedRequest:
     """Provider-specific request parts consumed by the shared HTTP client."""
 
+    payload: dict[str, Any]
     messages: list[dict]
     response_format: dict[str, Any] | None
-    extra_payload: dict[str, Any]
-    minimum_max_tokens: int = 0
+    max_tokens: int
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedCredentials:
+    """Dispatch credentials; secrets must never appear in diagnostic reprs."""
+
+    headers: dict[str, str] = field(repr=False)
+    sensitive_values: tuple[str, ...] = field(repr=False)
+    refreshable: bool = False
+
+
+class CredentialRejectedError(ValueError):
+    """A prerequisite API rejected credentials before generation was dispatched.
+
+    Adapters may signal catalog/entitlement rejection through the same bounded
+    recovery policy as a generation 401; they must not implement hidden retries.
+    """
+
+    def __init__(self, credentials: ResolvedCredentials) -> None:
+        super().__init__("Provider credential rejected during preparation")
+        self.credentials = credentials
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +136,14 @@ class ProviderAdapter(Protocol):
         ``require_loopback_or_lan`` in this module implement both policies.
         """
 
-    def headers(self, api_key: str) -> dict[str, str] | None:
-        """Return request headers without exposing credentials elsewhere."""
+    async def resolve_credentials(
+        self,
+        client: httpx.AsyncClient,
+        provider_config: Mapping[str, Any],
+        *,
+        rejected: ResolvedCredentials | None = None,
+    ) -> ResolvedCredentials:
+        """Resolve dispatch credentials, refreshing a rejected generation if needed."""
 
     def prepare_request(
         self,
@@ -121,11 +151,19 @@ class ProviderAdapter(Protocol):
         response_format: dict[str, Any] | None,
         json_schema: dict[str, Any] | None,
         thinking_enabled: bool,
+        *,
+        model: str,
+        max_tokens: int,
     ) -> PreparedRequest:
         """Adapt capabilities while preserving the requested semantic contract."""
 
     def extract_response(self, response: object) -> ParsedResponse:
-        """Extract content and usage evidence from the provider envelope."""
+        """Extract confirmed final content from JSON or decoded SSE event frames.
+
+        Requests with payload.stream=True receive a list of {'event', 'data'}
+        frames; the adapter owns terminal-event and refusal semantics. The shared
+        transport bounds capture/deadline before decoding JSON-valued SSE data.
+        """
 
 
 def extract_openai_response(response: object) -> ParsedResponse:

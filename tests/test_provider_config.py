@@ -187,7 +187,7 @@ async def test_deepseek_adapts_schema_and_reasoning_budget(
             json_schema=schema,
             provider="deepseek",
             api_base="https://api.deepseek.com",
-            api_key="test-key",
+            provider_config={"api_key": "test-key"},
             thinking_enabled=thinking_enabled,
             max_tokens=requested_tokens,
         )
@@ -265,11 +265,25 @@ def test_response_envelope_extraction_belongs_to_each_adapter() -> None:
 
 def test_llama_cache_control_is_adapter_specific() -> None:
     messages = [{"role": "user", "content": "hello"}]
-    llama = get_provider_adapter("llama_cpp").prepare_request(messages, None, None, False)
-    deepseek = get_provider_adapter("deepseek").prepare_request(messages, None, None, False)
+    llama = get_provider_adapter("llama_cpp").prepare_request(
+        messages,
+        None,
+        None,
+        False,
+        model="local",
+        max_tokens=1024,
+    )
+    deepseek = get_provider_adapter("deepseek").prepare_request(
+        messages,
+        None,
+        None,
+        False,
+        model="cloud",
+        max_tokens=1024,
+    )
 
-    assert llama.extra_payload == {"cache_prompt": True}
-    assert "cache_prompt" not in deepseek.extra_payload
+    assert llama.payload["cache_prompt"] is True
+    assert "cache_prompt" not in deepseek.payload
 
 
 def test_deepseek_model_choices_match_frontend_select() -> None:

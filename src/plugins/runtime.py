@@ -5,12 +5,18 @@ from __future__ import annotations
 import importlib.util
 import sys
 import traceback
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
+if TYPE_CHECKING:
+    from fastapi import APIRouter, FastAPI
+
+from src.llm.adapters.registry import provider_adapters, restore_provider_adapters
 from src.paths import PLUGIN_ENV_DIR
 from src.plugins.commands import CommandRegistry
 from src.plugins.hooks import HookRegistry
@@ -61,6 +67,90 @@ class PluginRuntime:
         self.loaded: dict[str, LoadedPlugin] = {}
         self.disabled_for_boot: dict[str, str] = {}
         self.host: Any = None
+        self._provider_snapshot = provider_adapters()
+        self._routers: list[tuple[str, APIRouter]] = []
+        self._cleanups: list[tuple[str, Callable[[], Awaitable[None]]]] = []
+        self._mounted: list[Any] = []
+        self._app: FastAPI | None = None
+
+    def register_router(self, plugin_id: str, router: APIRouter) -> None:
+        # Authoring MCP imports contracts without the server dependency stack.
+        from fastapi import APIRouter
+
+        if not isinstance(router, APIRouter):
+            raise TypeError("register_router requires an APIRouter")
+        for route in router.routes:
+            path = getattr(route, "path", "")
+            decoded = unquote(path)
+            if (
+                not path.startswith("/")
+                or path.startswith("//")
+                or decoded != path
+                or any(part in {".", ".."} for part in path.split("/"))
+                or any(char in path for char in "\\\\?#\x00")
+                or path.split("/")[1] in {"config", "observe", "assets"}
+                or not hasattr(route, "methods")
+            ):
+                raise ValueError("router path must be a safe plugin-local HTTP path")
+        self._routers.append((plugin_id, router))
+
+    def on_shutdown(self, plugin_id: str, callback: Callable[[], Awaitable[None]]) -> None:
+        if not callable(callback):
+            raise TypeError("shutdown callback must be callable")
+        self._cleanups.append((plugin_id, callback))
+
+    def mount_routers(self, app: FastAPI) -> None:
+        from starlette.routing import Mount
+
+        self._app = app
+        for plugin_id, router in self._routers:
+            if plugin_id in self.disabled_for_boot:
+                continue
+            # Include copies before the static catch-all, without changing router ownership.
+            previous = {id(route) for route in app.router.routes}
+            app.include_router(router, prefix=f"/plugins/{plugin_id}")
+            added = [route for route in app.router.routes if id(route) not in previous]
+            app.router.routes[:] = [route for route in app.router.routes if route not in added]
+            position = next(
+                (
+                    i
+                    for i, route in enumerate(app.router.routes)
+                    if isinstance(route, Mount) and route.path == ""
+                ),
+                len(app.router.routes),
+            )
+            app.router.routes[position:position] = added
+            self._mounted.extend(added)
+        app.openapi_schema = None
+
+    async def cleanup_failed_setups(self) -> None:
+        await self._cleanup(only_failed=True)
+
+    async def _cleanup(self, *, only_failed: bool = False) -> None:
+        retained = []
+        for plugin_id, callback in reversed(self._cleanups):
+            if only_failed and plugin_id not in self.disabled_for_boot:
+                retained.append((plugin_id, callback))
+                continue
+            try:
+                await callback()
+            except Exception:
+                # Cleanup must continue; exception text can contain provider credentials.
+                emit("cleanup_failed", plugin_id)
+        self._cleanups = list(reversed(retained))
+
+    async def shutdown(self) -> None:
+        try:
+            await self._cleanup()
+        finally:
+            if self._app is not None:
+                owned = {id(route) for route in self._mounted}
+                self._app.router.routes[:] = [
+                    route for route in self._app.router.routes if id(route) not in owned
+                ]
+                self._app.openapi_schema = None
+            self._mounted.clear()
+            restore_provider_adapters(self._provider_snapshot)
 
     def bind_host(self, host: Any) -> None:
         self.host = host
@@ -142,6 +232,7 @@ class PluginRuntime:
         if manifest.plugin_id in self.disabled_for_boot:
             return
         module: ModuleType | None = None
+        provider_snapshot = provider_adapters()
         try:
             if manifest.entrypoints.backend:
                 path = package / manifest.entrypoints.backend
@@ -171,6 +262,8 @@ class PluginRuntime:
                 permissions=list(manifest.permissions),
             )
         except BaseException as error:
+            restore_provider_adapters(provider_snapshot)
+            self._routers = [item for item in self._routers if item[0] != manifest.plugin_id]
             self.disable_for_boot(manifest.plugin_id, f"load: {error}")
 
     def _materialize_settings_defaults(self, plugin_id: str) -> None:

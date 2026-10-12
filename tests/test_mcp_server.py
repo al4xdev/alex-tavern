@@ -413,7 +413,7 @@ async def test_replay_extract_selects_agent_turn_and_occurrence() -> None:
 
 
 def test_apply_system_edits_keeps_schema_tail_last() -> None:
-    from tools.mcp_server import _apply_system_edits
+    from src.llm.replay import ReplayCallRequest, _edit_messages
 
     messages = [
         {
@@ -422,45 +422,53 @@ def test_apply_system_edits_keeps_schema_tail_last() -> None:
         },
         {"role": "user", "content": "hi"},
     ]
-    edited = _apply_system_edits(
+    edited = _edit_messages(
         messages,
-        append_to_system="New closing rule.",
-        replace_old="Rule one.",
-        replace_new="Rule 1.",
+        ReplayCallRequest(
+            agent="fixture",
+            append_to_system="New closing rule.",
+            replace_old="Rule one.",
+            replace_new="Rule 1.",
+        ),
     )
     content = edited[0]["content"]
     assert content.startswith("Rule 1.\nNew closing rule.\n")
     assert content.endswith("Return only one JSON object matching: {}")
     # original untouched, replace_old must match exactly once
     assert messages[0]["content"].startswith("Rule one.")
-    with pytest.raises(ToolError, match="exactly once"):
-        _apply_system_edits(messages, replace_old="absent", replace_new="x")
+    with pytest.raises(ValueError, match="exactly once"):
+        _edit_messages(
+            messages, ReplayCallRequest(agent="fixture", replace_old="absent", replace_new="x")
+        )
 
 
 @pytest.mark.asyncio
 async def test_replay_llm_call_edits_prompt_and_fires_active_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _write_debug_log("mcpjog2", [_recorded("prose", 3, "Base.\n\nReturn only one JSON object x")])
-    seen: list[dict[str, Any]] = []
+    seen: list[httpx.Request] = []
 
-    async def fake_chat_completion(client: Any, messages: list[dict], **kwargs: Any) -> str:
-        seen.append({"messages": messages, "kwargs": kwargs})
-        return '{"narration": "ok"}'
+    async def owner(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/bootstrap":
+            assert "x-tavern-token" not in request.headers
+            return _json_response(request, {"access_token": "local-token"})
+        assert request.url.path == "/session/mcpjog2/replay"
+        assert request.headers["x-tavern-token"] == "local-token"
+        return _json_response(
+            request,
+            {
+                "active_model": "active-model",
+                "recorded_model": "recorded-model",
+                "runs": [{"content": '{"narration": "ok"}'}] * 2,
+            },
+        )
 
-    monkeypatch.setattr("src.llm.client.chat_completion", fake_chat_completion)
+    monkeypatch.setattr("src.config.load_config", lambda: pytest.fail("No local config bootstrap"))
     monkeypatch.setattr(
-        "src.config.load_config",
-        lambda *args, **kwargs: {
-            "provider": "deepseek",
-            "model": "active-model",
-            "api_base": "https://api.deepseek.com",
-            "api_key": "k",
-        },
+        "src.llm.client.chat_completion", lambda *a, **k: pytest.fail("No local inference")
     )
-    monkeypatch.setattr("src.config.resolve_active_config", lambda value: value)
-
-    api = _mock_api()
+    api = DebugApiClient(roleplay_transport=httpx.MockTransport(owner))
     server = create_mcp_server(api=api)
     try:
         _, result = await server.call_tool(
@@ -476,11 +484,17 @@ async def test_replay_llm_call_edits_prompt_and_fires_active_provider(
         await api.aclose()
 
     assert len(seen) == 2
-    system = seen[0]["messages"][0]["content"]
-    assert "Closing trigger." in system
-    assert system.endswith("Return only one JSON object x")
-    assert seen[0]["kwargs"]["model"] == "active-model"
-    assert seen[0]["kwargs"]["agent"] == "mcp-replay:prose"
+    assert json.loads(seen[1].content) == {
+        "agent": "prose",
+        "turn_number": None,
+        "occurrence": -1,
+        "append_to_system": "Closing trigger.",
+        "replace_old": "",
+        "replace_new": "",
+        "runs": 2,
+        "max_tokens": 0,
+        "transport": "http",
+    }
     assert result["active_model"] == "active-model"
     assert result["recorded_model"] == "recorded-model"
     assert [run["content"] for run in result["runs"]] == ['{"narration": "ok"}'] * 2

@@ -43,3 +43,6 @@ src/version.txt
 # servers this checkout enables. The shared contract is .claude/settings.json;
 # this one arrived by a stray `git add -A` on 2026-08-13.
 .claude/settings.local.json
+
+# Local scratch and replay evidence
+.dumps/

@@ -53,6 +53,7 @@ def test_fresh_boot_applies_the_default_experience_and_writes_the_config(
     path = tmp_path / "config.json"
     operations = _record_boot_operations(monkeypatch)
 
+    runtime_bootstrap.prepare_runtime_experience()
     loaded = runtime_bootstrap.prepare_runtime_config(path)
 
     assert operations == APPLIED
@@ -67,9 +68,11 @@ def test_second_boot_does_not_reapply_the_default_experience(
 ) -> None:
     path = tmp_path / "config.json"
     _record_boot_operations(monkeypatch)
+    runtime_bootstrap.prepare_runtime_experience()
     runtime_bootstrap.prepare_runtime_config(path)
 
     operations = _record_boot_operations(monkeypatch)
+    runtime_bootstrap.prepare_runtime_experience()
     loaded = runtime_bootstrap.prepare_runtime_config(path)
 
     assert operations == []
@@ -86,6 +89,7 @@ def test_existing_settings_survive_the_first_boot(
     path.write_text(json.dumps(existing), encoding="utf-8")
     _record_boot_operations(monkeypatch)
 
+    runtime_bootstrap.prepare_runtime_experience()
     loaded = runtime_bootstrap.prepare_runtime_config(path)
 
     assert loaded["language"] == "English"
@@ -102,6 +106,7 @@ def test_a_failed_activation_still_boots_and_retries_later(
 
     monkeypatch.setattr(runtime_bootstrap, "activate_experience", fail_activation)
 
+    runtime_bootstrap.prepare_runtime_experience()
     loaded = runtime_bootstrap.prepare_runtime_config(path)
 
     # The server came up with a usable config...
@@ -121,6 +126,7 @@ def test_offline_hub_does_not_take_the_server_down(
 
     monkeypatch.setattr(runtime_bootstrap, "ensure_hub_synced", fail_sync)
 
+    runtime_bootstrap.prepare_runtime_experience()
     loaded = runtime_bootstrap.prepare_runtime_config(path)
 
     assert loaded["active_provider"] == DEFAULT_CONFIG["active_provider"]
@@ -137,9 +143,11 @@ def test_retry_after_a_failed_boot_completes_the_installation(
         raise OSError("no route to host")
 
     monkeypatch.setattr(runtime_bootstrap, "ensure_hub_synced", fail_sync)
+    runtime_bootstrap.prepare_runtime_experience()
     runtime_bootstrap.prepare_runtime_config(path)
 
     operations = _record_boot_operations(monkeypatch)
+    runtime_bootstrap.prepare_runtime_experience()
     runtime_bootstrap.prepare_runtime_config(path)
 
     assert operations == APPLIED

@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
+
+import httpx
 
 from src.llm.adapters.base import (
     ParsedResponse,
     PreparedRequest,
+    ResolvedCredentials,
     extract_openai_response,
     nonnegative_int,
 )
@@ -49,8 +53,19 @@ class DeepSeekAdapter:
 
         require_https_host(api_base, ("api.deepseek.com",))
 
-    def headers(self, api_key: str) -> dict[str, str] | None:
-        return {"Authorization": f"Bearer {api_key}"} if api_key else None
+    async def resolve_credentials(
+        self,
+        client: httpx.AsyncClient,
+        provider_config: Mapping[str, Any],
+        *,
+        rejected: ResolvedCredentials | None = None,
+    ) -> ResolvedCredentials:
+        api_key = str(provider_config.get("api_key", ""))
+        return ResolvedCredentials(
+            {"Authorization": f"Bearer {api_key}"} if api_key else {},
+            (api_key,) if api_key else (),
+            False,
+        )
 
     def prepare_request(
         self,
@@ -58,6 +73,9 @@ class DeepSeekAdapter:
         response_format: dict[str, Any] | None,
         json_schema: dict[str, Any] | None,
         thinking_enabled: bool,
+        *,
+        model: str,
+        max_tokens: int,
     ) -> PreparedRequest:
         prepared_messages = deepcopy(messages)
         prepared_format = response_format
@@ -78,15 +96,21 @@ class DeepSeekAdapter:
                     str(system_message.get("content", "")).rstrip() + "\n\n" + schema_instruction
                 )
             prepared_format = {"type": "json_object"}
+        # Reasoning and final JSON share the output budget.
+        max_tokens = max(max_tokens, 8192 if thinking_enabled else 0)
         return PreparedRequest(
-            messages=prepared_messages,
-            response_format=prepared_format,
-            extra_payload={
+            payload={
+                "model": model,
+                "messages": prepared_messages,
+                "max_tokens": max_tokens,
+                "stream": False,
+                **({"response_format": prepared_format} if prepared_format is not None else {}),
                 "thinking": {"type": "enabled" if thinking_enabled else "disabled"},
                 **({"reasoning_effort": "high"} if thinking_enabled else {}),
             },
-            # The API counts reasoning and final JSON in the same output budget.
-            minimum_max_tokens=8192 if thinking_enabled else 0,
+            messages=prepared_messages,
+            response_format=response_format,
+            max_tokens=max_tokens,
         )
 
     def extract_response(self, response: object) -> ParsedResponse:

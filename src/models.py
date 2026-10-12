@@ -49,7 +49,8 @@ from src.durable_state import (
 # 14 = narrative-kernel audit state; 15 = source scenario identity on the
 # materialized session snapshot (Task 62); 16 = closed durable physical state
 # entries and transitions, including their atomic undo snapshots (Task 69).
-SESSION_SCHEMA_VERSION = 16
+# 24 = decoded, bounded provider-response envelopes in the session debug contract.
+SESSION_SCHEMA_VERSION = 24
 
 
 @dataclass

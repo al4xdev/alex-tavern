@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
+
+if TYPE_CHECKING:
+    from fastapi import APIRouter
 
 from src.llm.client import call_agent
 from src.paths import PLUGIN_CONFIG_DIR, PLUGIN_STORAGE_DIR
@@ -235,6 +238,7 @@ class PluginContext:
         self.http = PluginHttp(self.plugin_id)
         self.model = PluginModel(self.plugin_id)
         self.unsafe = UnsafeAccess(self.plugin_id, runtime)
+        self._runtime = runtime
         self._hooks = hooks
         self._default_before = default_before
         self._commands = commands if commands is not None else runtime.commands
@@ -271,6 +275,14 @@ class PluginContext:
 
     def wrapper(self, hook: str, handler: Callable[..., Any], **order: Any) -> None:
         self.register(hook, "wrapper", handler, **order)
+
+    def register_router(self, router: APIRouter) -> None:
+        """Register local HTTP routes, mounted by the host under this plugin's namespace."""
+        self._runtime.register_router(self.plugin_id, router)
+
+    def on_shutdown(self, callback: Callable[[], Awaitable[None]]) -> None:
+        """Register async cleanup, including resources acquired before setup fails."""
+        self._runtime.on_shutdown(self.plugin_id, callback)
 
     def contribute(self, slot: str, value: Any) -> None:
         self._hooks.contribute(self.plugin_id, slot, value)

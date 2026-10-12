@@ -1,6 +1,6 @@
 /* Trusted frontend plugin loader and public browser SDK. */
 
-import { api } from './api.js';
+import { api, apiFetch } from './api.js';
 import { registerProviderAdapter } from './adapters/index.js';
 import {
     registerPluginAction,
@@ -47,6 +47,18 @@ function sdk(pluginId, pluginName) {
     return Object.freeze({
         pluginId,
         api,
+        request(path, options = {}) {
+            if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
+                throw new Error('Plugin request requires a plugin-local path');
+            }
+            let decoded;
+            try { decoded = decodeURIComponent(path); } catch { throw new Error('Invalid plugin request path'); }
+            if (decoded !== path || /[\\\\?#\s\x00]/.test(path)
+                || path.split('/').some((part) => part === '.' || part === '..')) {
+                throw new Error('Unsafe plugin request path');
+            }
+            return apiFetch(`/plugins/${encodeURIComponent(pluginId)}${path}`, { ...options, cache: 'no-store' });
+        },
         registerProviderAdapter(adapter) {
             observe(pluginId, 'frontend.provider.register', { provider: adapter.id });
             registerProviderAdapter(adapter);

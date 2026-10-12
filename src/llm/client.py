@@ -5,17 +5,32 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 import httpx
 
 from src.config import llm_request_options
 from src.llm.adapters import get_provider_adapter
-from src.llm.debug_log import LlmCallOutcome, LlmCallRequest, log_llm_call
+from src.llm.adapters.base import CredentialRejectedError, PreparedRequest, ResolvedCredentials
+from src.llm.debug_log import LlmCallOutcome, LlmCallRequest, log_llm_call, redact
+from src.llm.http_body import decode_http_body, post_stream_body
 from src.llm.schema import JSONSchemaValidationError, validate_json_schema
 
 DEFAULT_LLM_TIMEOUT_SECONDS = 60.0
+
+
+class AuthenticationError(ValueError):
+    """Terminal, deliberately non-sensitive credential resolution failure."""
+
+
+@dataclass(slots=True)
+class _CredentialBudget:
+    # Shared by all generation retries of a single logical JSON call.
+    recovery_used: bool = False
+    sensitive_values: set[str] = field(default_factory=set, repr=False)
 
 
 def resolve_llm_timeout(config: dict) -> float:
@@ -46,12 +61,16 @@ async def chat_completion(
     attempt_number: int = 1,
     provider: str = "llama_cpp",
     api_base: str = "",
-    api_key: str = "",
+    provider_config: Mapping[str, Any] | None = None,
     thinking_enabled: bool = False,
     validation_schema: dict[str, Any] | None = None,
     json_schema: dict[str, Any] | None = None,
     guard_retry: str = "",
     operation_id: str = "",
+    _credential_budget: _CredentialBudget | None = None,
+    _prepared_request: PreparedRequest | None = None,
+    _transport: Callable[[str, dict[str, Any], dict[str, str], float], Awaitable[httpx.Response]]
+    | None = None,
 ) -> str:
     """Calls /v1/chat/completions and returns ``content`` as string.
 
@@ -103,25 +122,35 @@ async def chat_completion(
     # The adapter owns capability adaptation, so the payload is assembled from
     # what it prepared — never assembled first and patched afterwards.
     adapter = get_provider_adapter(provider)
-    prepared = adapter.prepare_request(
-        messages,
-        response_format,
-        json_schema,
-        thinking_enabled,
-    )
+    # Replay consumes the recorded production body without a second adaptation.
+    if _prepared_request is not None:
+        adapter.validate_api_base(api_base)
+        if _prepared_request.payload.get("model") != model:
+            raise ValueError("Prepared request model does not match effective model")
+        prepared = deepcopy(_prepared_request)
+    else:
+        prepared = adapter.prepare_request(
+            messages,
+            response_format,
+            json_schema,
+            thinking_enabled,
+            model=model,
+            max_tokens=max_tokens,
+        )
+    requested_format = response_format
     messages = prepared.messages
     response_format = prepared.response_format
-    max_tokens = max(max_tokens, prepared.minimum_max_tokens)
-    payload: dict[str, Any] = {
-        "model": model,
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "stream": False,
-        **({"response_format": response_format} if response_format is not None else {}),
-        **prepared.extra_payload,
-    }
+    max_tokens = prepared.max_tokens
+    payload = prepared.payload
     request_url = adapter.completion_url(api_base)
-    headers = adapter.headers(api_key)
+    provider_config = deepcopy(dict(provider_config or {}))
+    # Replay may override the configured model. Authorization must validate the
+    # request's effective model/endpoint, not a stale model in the config snapshot.
+    provider_config.update(model=model, api_base=api_base, thinking_enabled=thinking_enabled)
+    budget = _credential_budget or _CredentialBudget()
+    budget.sensitive_values.update(
+        str(provider_config[key]) for key in adapter.secret_fields if provider_config.get(key)
+    )
 
     logged_request = LlmCallRequest(
         agent=agent,
@@ -134,6 +163,7 @@ async def chat_completion(
         thinking_enabled=thinking_enabled,
         guard_retry=guard_retry,
         operation_id=operation_id,
+        payload=payload,
     )
     started = time.perf_counter()
     # None only while nothing has been received: the failure log needs to record
@@ -143,56 +173,99 @@ async def chat_completion(
     usage: dict[str, Any] | None = None
     cache_hit_tokens: int | None = None
     cache_miss_tokens: int | None = None
-    try:
-        r = await client.post(
-            request_url,
-            json=payload,
-            headers=headers,
-            timeout=httpx.Timeout(timeout),
-        )
-        r.raise_for_status()
-        parsed_response = adapter.extract_response(r.json())
-        content = parsed_response.content
-        usage = parsed_response.usage
-        cache_hit_tokens = parsed_response.cache_hit_tokens
-        cache_miss_tokens = parsed_response.cache_miss_tokens
-        if response_format is not None:
-            if not content or not content.strip():
-                raise json.JSONDecodeError("Empty response from LLM", content or "", 0)
-            parsed = json.loads(content)
-            if validation_schema is not None:
-                validate_json_schema(parsed, validation_schema)
-    except Exception as error:
+    logged_attempt = attempt_number
+    response_envelope: object | None = None
+
+    def record(error: BaseException | None) -> None:
         log_llm_call(
             session_id,
             turn_number,
-            logged_request,
+            replace(logged_request, sensitive_values=tuple(budget.sensitive_values)),
             LlmCallOutcome(
                 content=content,
                 error=error,
                 duration_ms=round((time.perf_counter() - started) * 1000, 3),
-                attempt_number=attempt_number,
+                attempt_number=logged_attempt,
                 usage=usage,
                 cache_hit_tokens=cache_hit_tokens,
                 cache_miss_tokens=cache_miss_tokens,
+                response_envelope=response_envelope,
             ),
         )
-        raise
-    log_llm_call(
-        session_id,
-        turn_number,
-        logged_request,
-        LlmCallOutcome(
-            content=content,
-            error=None,
-            duration_ms=round((time.perf_counter() - started) * 1000, 3),
-            attempt_number=attempt_number,
-            usage=usage,
-            cache_hit_tokens=cache_hit_tokens,
-            cache_miss_tokens=cache_miss_tokens,
-        ),
-    )
-    return content
+
+    rejected: ResolvedCredentials | None = None
+    while True:
+        started = time.perf_counter()
+        response_envelope = None
+        try:
+            try:
+                credentials = await adapter.resolve_credentials(
+                    client,
+                    provider_config,
+                    rejected=rejected,
+                )
+            except CredentialRejectedError as error:
+                budget.sensitive_values.update(error.credentials.sensitive_values)
+                if budget.recovery_used or not error.credentials.refreshable:
+                    raise AuthenticationError("Provider authentication rejected") from None
+                record(error)
+                logged_attempt += 1
+                budget.recovery_used = True
+                rejected = error.credentials
+                continue
+            except Exception:
+                # OAuth response bodies and exception chains may contain tokens.
+                # Expose only a fixed safe failure; cancellation is not swallowed.
+                raise AuthenticationError("Provider authentication failed") from None
+            budget.sensitive_values.update(credentials.sensitive_values)
+            if _transport is None and payload.get("stream") is True:
+                r = await post_stream_body(
+                    client, request_url, payload, credentials.headers, timeout
+                )
+            elif _transport is None:
+                r = await client.post(
+                    request_url,
+                    json=payload,
+                    headers=credentials.headers,
+                    timeout=httpx.Timeout(timeout),
+                )
+            else:
+                r = await _transport(request_url, payload, credentials.headers, timeout)
+            try:
+                r.raise_for_status()
+            except httpx.HTTPStatusError as error:
+                if r.status_code == 401 and credentials.refreshable and not budget.recovery_used:
+                    record(error)
+                    logged_attempt += 1
+                    budget.recovery_used = True
+                    rejected = credentials
+                    continue
+                raise
+            response_envelope = decode_http_body(r, stream=payload.get("stream") is True)
+            parsed_response = adapter.extract_response(response_envelope)
+            content = parsed_response.content
+            usage = parsed_response.usage
+            cache_hit_tokens = parsed_response.cache_hit_tokens
+            cache_miss_tokens = parsed_response.cache_miss_tokens
+            if requested_format is not None or json_schema is not None:
+                if not content or not content.strip():
+                    raise json.JSONDecodeError("Empty response from LLM", content or "", 0)
+                parsed = json.loads(content)
+                schema = validation_schema
+                if schema is None and json_schema is not None:
+                    schema = json_schema["schema"]
+                if schema is not None:
+                    validate_json_schema(parsed, schema)
+        except Exception as error:
+            record(error)
+            if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (
+                401,
+                403,
+            ):
+                raise AuthenticationError("Provider authentication rejected") from None
+            raise
+        record(None)
+        return content
 
 
 async def chat_completion_json(
@@ -210,7 +283,7 @@ async def chat_completion_json(
     agent: str = "",
     provider: str = "llama_cpp",
     api_base: str = "",
-    api_key: str = "",
+    provider_config: Mapping[str, Any] | None = None,
     thinking_enabled: bool = False,
     guard_retry: str = "",
     operation_id: str = "",
@@ -254,6 +327,7 @@ async def chat_completion_json(
     )
     last_error: Exception | None = None
     attempts_made = 0
+    credential_budget = _CredentialBudget()
     for attempt in range(retries + 1):
         attempts_made = attempt + 1
         try:
@@ -271,7 +345,8 @@ async def chat_completion_json(
                 attempt_number=attempt + 1,
                 provider=provider,
                 api_base=api_base,
-                api_key=api_key,
+                provider_config=provider_config,
+                _credential_budget=credential_budget,
                 thinking_enabled=thinking_enabled,
                 validation_schema=json_schema["schema"] if json_schema is not None else None,
                 json_schema=json_schema,
@@ -294,7 +369,8 @@ async def chat_completion_json(
             continue
 
     raise ValueError(
-        f"Could not obtain valid JSON after {attempts_made} attempts. Last error: {last_error}"
+        f"Could not obtain valid JSON after {attempts_made} attempts. "
+        f"Last error: {redact(str(last_error), tuple(credential_budget.sensitive_values))}"
     )
 
 

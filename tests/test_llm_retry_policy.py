@@ -205,7 +205,7 @@ class TestAgentCallContract:
             "operation_id": "",
             "provider": "deepseek",
             "api_base": "https://api.deepseek.com/v1",
-            "api_key": "secret",
+            "provider_config": config,
             "thinking_enabled": True,
         }
 

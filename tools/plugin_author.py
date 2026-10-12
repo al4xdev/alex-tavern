@@ -121,8 +121,26 @@ def test_plugin(package: Path) -> dict[str, Any]:
     result = validate_plugin(package)
     tests = package / "tests"
     if tests.is_dir():
+        core_root = Path(__file__).resolve().parents[1]
+        # The hub MCP runs in the sibling checkout, whose environment intentionally
+        # contains authoring tools, not a duplicate FastAPI/runtime dependency stack.
+        # Overlay manifest requirements without changing the core lock or venv;
+        # tests must import the same plugin dependencies as runtime activation.
+        requirements = load_manifest(package).python_dependencies
+        dependency_args = [arg for requirement in requirements for arg in ("--with", requirement)]
         completed = subprocess.run(
-            ["uv", "run", "pytest", str(tests)],
+            [
+                "uv",
+                "run",
+                "--project",
+                str(core_root),
+                *dependency_args,
+                "python",
+                "-m",
+                "pytest",
+                str(tests.resolve()),
+            ],
+            cwd=core_root,
             check=True,
             capture_output=True,
             text=True,

@@ -3,14 +3,52 @@
 These tools run outside the normal Alex Tavern runtime. They can reproduce a recorded session
 through the real Roleplay HTTP API without running llama.cpp.
 
-## Curl-replay via MCP
+## Owner-runtime replay and server-side curl
 
-The debug MCP server (`mcp_server.py`) exposes the curl-first validation method as two typed
-tools: `replay_extract_call` locates one recorded LLM call in a session's debug log (exact agent
-name, optional turn and occurrence) and `replay_llm_call` re-fires it at the ACTIVE provider up
-to five times with small prompt edits (an append that lands at the end of the instruction body —
-the validated position for new rules — or a replace that must match exactly once). Extraction
-reads the log straight from disk, so it works with the application stopped.
+Load the provider's replay skill before an experiment; for Codex, use the local
+[Codex replay skill](../.agents/skills/codex-oauth-replay/SKILL.md).
+`replay_extract_call` reads one recorded call locally without generation;
+`replay_llm_call` now sends a protected request to the running app, which already owns the provider
+adapter and credentials. It does not bootstrap plugins or read live OAuth credentials in the MCP
+process. The source provider, model and endpoint must remain active; cross-provider replay of
+already-adapted messages is rejected rather than silently duplicating schema instructions.
+
+The CLI provides the same boundary:
+
+```fish
+uv run --no-sync python -m tools.replay_call --app-url http://127.0.0.1:8889 \
+  --session-id 388a18c1 --agent director --turn-number 1 --extract-only \
+  --output .dumps/replays/source.json
+
+# Requires consent and preregistration; spends real provider tokens.
+uv run --no-sync python -m tools.replay_call --app-url http://127.0.0.1:8889 \
+  --session-id 388a18c1 --agent director --turn-number 1 --execute --transport curl --runs 4 \
+  --output .dumps/replays/result.json
+```
+
+Use your own recorded session/agent/turn, a fresh evidence path and an actual reachable app URL.
+`--transport http` is the normal HTTP path; `curl` runs bounded `curl --disable --config -` inside
+the server with secrets only in stdin, never in CLI arguments or exported to the caller. Independent
+draws run concurrently, with ordered results and individual append-only logs. Source/payload hashes
+are semantic JSON hashes, not byte-for-byte transport assertions. Replay does not alter canonical
+history/revision. The app validates final text/JSON/schema; failures remain evidence, not replacement
+draws or fallback. Fixture smoke outcomes do not prove general quality, real refresh or included billing.
+
+For an explicitly authorized archived-call experiment, add
+`--source-file .dumps/replays/source.json` to `--execute` and use a current, dedicated audit
+session. The original session need not exist; it is not restored. This is trusted exported
+evidence, not an arbitrary prompt API or cryptographic proof of origin. The caller is
+responsible for selecting previously built, privacy-projected production evidence. Only
+production request metadata/body and its hash are sent, never credentials or headers.
+Agent/turn/hash/provider/model/endpoint mismatches fail before provider access. A supplied
+invalid archive never falls back to session logs. Source origin stays in audit metadata,
+not prompts. The replay preserves canonical world state and writes only new attempt logs.
+
+Each new attempt records `response_envelope` before provider-specific extraction. Complete
+decoded JSON/SSE is redacted and bounded to 4 MiB; larger evidence is explicitly marked
+omitted with its size, never presented as a truncated complete response. A transport or
+framing failure before decoding has no envelope. Parser failures still retain the decoded
+envelope so finalized items and terminal status can be inspected without another inference.
 
 ## Experimental 33b watcher
 

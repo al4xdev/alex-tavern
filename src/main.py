@@ -28,8 +28,9 @@ from src.config import (
 )
 from src.durable_state import PhysicalDimension, PhysicalKind
 from src.engine_io import EngineBoundaryError, PresentationUnavailableError
-from src.llm.debug_log import read_entries
-from src.models import Scene, dict_to_character
+from src.llm.debug_log import read_entries, read_entries_page
+from src.llm.replay import ReplayCallRequest, replay_recorded_call
+from src.models import Scene, dict_to_character, game_state_to_dict
 from src.paths import EXPERIENCES_DIR, STATIC_DIR
 from src.plugins.commands import CommandError
 from src.plugins.experiences import (
@@ -57,12 +58,13 @@ from src.plugins.store import (
 )
 from src.pydantic_compat import StrictModel, dump, validate
 from src.runner import ConversationAlreadyStartedError, PresenceRevisionConflictError, Runner
-from src.runtime_bootstrap import prepare_runtime_config
+from src.runtime_bootstrap import prepare_runtime_config, prepare_runtime_experience
 from src.security import (
     ACCESS_TOKEN_HEADER,
     generate_access_token,
     unsafe_request_allowed,
 )
+from src.store.locks import session_lock
 from src.store.presets import (
     PresetConflictError,
     PresetError,
@@ -87,6 +89,7 @@ from src.store.sessions import (
     delete_session,
     fork_session,
     list_sessions,
+    load_game,
 )
 from src.supervisor import request_restart
 
@@ -114,22 +117,32 @@ class RuntimeState:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ANN201
-    stored_config = prepare_runtime_config()
+    prepare_runtime_experience()
     plugins = PluginRuntime()
-    plugins.boot()
-    server_config = resolve_active_config(stored_config)
-    llm_client = httpx.AsyncClient()
-    runtime = RuntimeState(
-        stored_config=stored_config,
-        server_config=server_config,
-        llm_client=llm_client,
-        runner=Runner(llm_client, server_config, plugins),
-        plugins=plugins,
-    )
-    plugins.bind_host(runtime)
-    app.state.runtime = runtime
-    yield
-    await llm_client.aclose()
+    llm_client = None
+    try:
+        plugins.boot()
+        await plugins.cleanup_failed_setups()
+        stored_config = prepare_runtime_config()
+        server_config = resolve_active_config(stored_config)
+        llm_client = httpx.AsyncClient()
+        runtime = RuntimeState(
+            stored_config=stored_config,
+            server_config=server_config,
+            llm_client=llm_client,
+            runner=Runner(llm_client, server_config, plugins),
+            plugins=plugins,
+        )
+        plugins.bind_host(runtime)
+        plugins.mount_routers(app)
+        app.state.runtime = runtime
+        yield
+    finally:
+        try:
+            await plugins.shutdown()
+        finally:
+            if llm_client is not None:
+                await llm_client.aclose()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -749,6 +762,37 @@ def get_debug_log(
     Replaces the old debug logging embedded in the turn response.
     """
     return read_entries(session_id, limit)
+
+
+@app.post("/session/{session_id}/replay")
+async def replay_call(session_id: str, body: ReplayCallRequest) -> JSONResponse:
+    """Run an explicit experiment with the runtime's existing credential owner."""
+    result = await replay_recorded_call(_runtime(), session_id, body)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+class AnalysisDebugRequest(StrictModel):
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=200, ge=1, le=MAX_READ_LIMIT)
+
+
+@app.post("/session/{session_id}/analysis_state")
+async def analysis_state(session_id: str) -> JSONResponse:
+    """Protected canonical evidence for tools, never viewer presentation."""
+    game = await _runtime().runner.get_state(session_id)
+    if game is None:
+        raise SessionNotFoundError(session_id)
+    return JSONResponse(game_state_to_dict(game), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/session/{session_id}/analysis_debug")
+async def analysis_debug(session_id: str, body: AnalysisDebugRequest) -> JSONResponse:
+    """Paginate complete evidence under the session and append locks."""
+    async with session_lock(session_id):
+        if load_game(session_id) is None:
+            raise SessionNotFoundError(session_id)
+        page = read_entries_page(session_id, body.offset, body.limit)
+    return JSONResponse(page, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/session/{session_id}/undo")
