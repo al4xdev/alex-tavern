@@ -1,0 +1,13 @@
+CHARACTERS PRESENT:
+  NAME=Synthetic Ada
+    Role: external actor, public physical/spatial context only
+    Appearance: synthetic appearance
+    Outfit: synthetic blue coat
+  NAME=Synthetic Bo
+    Role: local front participant
+    Personality: synthetic personality
+    Appearance: synthetic appearance
+    Outfit: synthetic red scarf
+
+SHARED PUBLIC COMPACT WORLD HISTORY:
+  Synthetic public summary

@@ -1,0 +1,30 @@
+CHARACTERS PRESENT:
+  NAME=Synthetic Ada
+    Role: external actor, public physical/spatial context only
+    Appearance: synthetic appearance
+    Outfit: synthetic blue coat
+  NAME=Synthetic Bo
+    Role: local front participant
+    Personality: synthetic personality
+    Appearance: synthetic appearance
+    Outfit: synthetic red scarf
+
+SHARED PUBLIC COMPACT WORLD HISTORY:
+  Synthetic public summary
+
+HISTORY:
+  Turn 4 | TYPE=speech | SPEAKER=Synthetic Ada: Synthetic prior speech
+  Turn 4 | TYPE=speech [WHISPERED, perceived only by: ] | SPEAKER=Synthetic Bo: owned speech empty audience
+  Turn 4 | TYPE=action [WHISPERED, perceived only by: ] | SPEAKER=Synthetic Bo: owned action
+  Turn 4 | TYPE=PRIVATE THOUGHT (only you perceive this; no character does) | SPEAKER=Synthetic Bo: owned thought
+  Turn 4 | TYPE=speech | SPEAKER=Synthetic Ada: external public historically heard
+  Turn 4 | TYPE=action [WHISPERED, perceived only by: Synthetic Bo] | SPEAKER=Synthetic Ada: external directed heard
+  Turn 4 | TYPE=speech [WHISPERED, perceived only by: Synthetic Bo] | SPEAKER=Synthetic Ada: legacy Player heard
+  Turn 5 | TYPE=speech | SPEAKER=Synthetic Ada:   synthetic hello  
+
+ACCEPTED FRONT EVENTS (confirmed occurrences, not raw global narration):
+  Turn 4 | LOCAL observation | Witnesses: Synthetic Bo | Synthetic bell noticed
+  Turn 4 | RECEIVED observation | Witnesses: Synthetic Ada, Synthetic Bo | Delivered cross-front fact
+  Turn 4 | RECEIVED observation | Witnesses: Synthetic Ada | Undelivered cross-front fact
+  Turn 4 | LOCAL observation | Witnesses: Synthetic Bo | Owned delivered fact
+  Turn 4 | LOCAL observation | Witnesses: (none) | Owned without current affected membership

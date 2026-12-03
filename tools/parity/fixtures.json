@@ -1,0 +1,1211 @@
+{
+  "_comment": "Scripted answers keyed by response_format.json_schema.name. First rule whose `when` substrings all occur (and no `unless` substring occurs) in the concatenated message contents wins. `response` is deep-merged over an instance synthesized from the request's own schema, then validated against it. Rules are ordered most-specific (latest turn) first because history accumulates.",
+  "scenario_opening_suggestions": [
+    {
+      "id": "openings",
+      "when": [],
+      "response": {
+        "suggestions": [
+          {
+            "event": "A soaked courier bursts through the tavern door shouting for a healer.",
+            "conversation_hook": "whoever notices the courier has reason to comment now"
+          },
+          {
+            "event": "The barkeep drops a tray of mugs that shatter across the floor.",
+            "conversation_hook": "whoever hears the crash has a reason to remark on it"
+          },
+          {
+            "event": "A hooded stranger slides a sealed letter onto the nearest table.",
+            "conversation_hook": "whoever sees the letter has reason to ask about it"
+          }
+        ]
+      }
+    }
+  ],
+  "narrator_turn": [
+    {
+      "id": "director.turn3.action",
+      "when": [
+        "walks toward the bar"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "the bar",
+            "Lyra": "corner table"
+          },
+          "action_location": "the bar",
+          "spatial_constraints": [
+            "the crowd blocks a direct path to the bar"
+          ],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "physical_outcome",
+            "subject_id": "Thorn",
+            "content": "Thorn crosses the hall and stops at the bar, one hand resting on his sword hilt.",
+            "witness_ids": [
+              "Lyra"
+            ]
+          }
+        ],
+        "zone_moves": {
+          "Thorn": "the bar"
+        },
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "director.turn2.whisper",
+      "when": [
+        "sold out the Guard"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Thorn",
+            "content": "Thorn leans close to Lyra and lowers his voice below the noise of the rain.",
+            "witness_ids": [
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "director.turn1.public",
+      "when": [
+        "medallion is humming"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Lyra",
+            "content": "A faint blue glow pulses from the medallion on the table between Thorn and Lyra.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "mood_updates": {
+          "Thorn": "tense"
+        },
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "turma.director.turn6",
+      "when": [
+        "placas serão reveladas"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Link": "centro do salão",
+            "Asword": "centro do salão",
+            "Mirella Valecourt": "mesa de seleção",
+            "Seraphine Alvor": "arquibancada"
+          },
+          "action_location": "centro do salão",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Seraphine Alvor"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "audible_speech",
+            "subject_id": "Link",
+            "content": "Link pergunta em voz alta quando as placas serão reveladas.",
+            "witness_ids": [
+              "Link",
+              "Asword",
+              "Mirella Valecourt",
+              "Seraphine Alvor"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "turma.director.turn4.event",
+      "when": [
+        "As consequências imediatas do acontecimento",
+        "NAME=Link"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Link": "centro do salão",
+            "Asword": "centro do salão",
+            "Mirella Valecourt": "mesa de seleção",
+            "Seraphine Alvor": "arquibancada"
+          },
+          "action_location": "centro do salão",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Mirella Valecourt"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "physical_outcome",
+            "subject_id": "Narrator",
+            "content": "O estandarte do rank D se solta e cai diante do primeiro arco.",
+            "witness_ids": [
+              "Link",
+              "Asword",
+              "Mirella Valecourt",
+              "Seraphine Alvor"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "turma.director.turn3.beat2",
+      "when": [
+        "Mirella vai contar o que sabe sobre o sino?"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Link": "centro do salão",
+            "Asword": "centro do salão",
+            "Mirella Valecourt": "mesa de seleção",
+            "Seraphine Alvor": "arquibancada"
+          },
+          "action_location": "mesa de seleção",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Mirella Valecourt"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Mirella Valecourt",
+            "content": "Mirella encara os arcos em silêncio, a mão sobre a mesa de seleção.",
+            "witness_ids": [
+              "Link",
+              "Asword",
+              "Mirella Valecourt",
+              "Seraphine Alvor"
+            ]
+          }
+        ],
+        "time_skip_summary": "",
+        "decision_responses": [
+          {
+            "actor_ref": "Mirella Valecourt",
+            "question": "Mirella vai contar o que sabe sobre o sino?",
+            "resolution_event_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "turma.director.turn3.auto_event",
+      "when": [
+        "sino toca três vezes"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Link": "centro do salão",
+            "Asword": "centro do salão",
+            "Mirella Valecourt": "mesa de seleção",
+            "Seraphine Alvor": "arquibancada"
+          },
+          "action_location": "centro do salão",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Asword"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "scene_change",
+            "subject_id": "Narrator",
+            "content": "Um sino toca três vezes e os quatro arcos rangem ao mesmo tempo.",
+            "witness_ids": [
+              "Link",
+              "Asword",
+              "Mirella Valecourt",
+              "Seraphine Alvor"
+            ]
+          }
+        ],
+        "time_skip_summary": "",
+        "manifested_event_index": 0,
+        "decision_requests": [
+          {
+            "actor_ref": "Mirella Valecourt",
+            "question": "Mirella vai contar o que sabe sobre o sino?",
+            "depends_on_event_indices": [
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "turma.director.turn2.whisper",
+      "when": [
+        "placas viradas"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Link": "centro do salão",
+            "Asword": "centro do salão",
+            "Mirella Valecourt": "mesa de seleção",
+            "Seraphine Alvor": "arquibancada"
+          },
+          "action_location": "centro do salão",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Asword"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Link",
+            "content": "Link se inclina para Asword e fala baixo.",
+            "witness_ids": [
+              "Asword"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "turma.director.turn1",
+      "when": [
+        "fique do meu lado"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Link": "centro do salão",
+            "Asword": "centro do salão",
+            "Mirella Valecourt": "mesa de seleção",
+            "Seraphine Alvor": "arquibancada"
+          },
+          "action_location": "centro do salão",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Asword"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "audible_speech",
+            "subject_id": "Link",
+            "content": "Link pede a Asword que fique ao lado dele.",
+            "witness_ids": [
+              "Asword",
+              "Mirella Valecourt"
+            ]
+          }
+        ],
+        "time_skip_summary": "",
+        "mood_updates": {
+          "Link": "tenso"
+        }
+      }
+    },
+    {
+      "id": "roteiro.director.deadline",
+      "when": [
+        "UPCOMING EVENT (incorporate",
+        "mensageiro encapuzado"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "scene_change",
+            "subject_id": "Narrator",
+            "content": "Um mensageiro encapuzado entra na taverna procurando a dupla.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": "",
+        "manifested_event_index": 0
+      }
+    },
+    {
+      "id": "roteiro.director.turn4.event",
+      "when": [
+        "As consequências imediatas do acontecimento",
+        "NAME=Thorn"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Narrator",
+            "content": "A hooded courier pushes through the crowd toward the corner table.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "roteiro.director.turn3.beat2",
+      "when": [
+        "Will Lyra study the map tonight?"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Lyra",
+            "content": "Lyra pulls the map closer and traces the second mark.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": "",
+        "decision_responses": [
+          {
+            "actor_ref": "Lyra",
+            "question": "Will Lyra study the map tonight?",
+            "resolution_event_index": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "roteiro.director.turn3.skip",
+      "when": [
+        "CLOCK SIGNAL"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Narrator",
+            "content": "The candles burn lower as the night drags on.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": "",
+        "decision_requests": [
+          {
+            "actor_ref": "Lyra",
+            "question": "Will Lyra study the map tonight?",
+            "depends_on_event_indices": [
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "roteiro.director.turn2",
+      "when": [
+        "stained map"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "physical_outcome",
+            "subject_id": "Thorn",
+            "content": "Thorn spreads the stained map flat across the table.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "roteiro.director.turn1",
+      "when": [
+        "ruins at dawn"
+      ],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "audible_speech",
+            "subject_id": "Thorn",
+            "content": "Thorn says they leave for the ruins at dawn.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    },
+    {
+      "id": "thornlyra.director.fallback",
+      "when": [],
+      "response": {
+        "scene_blocking": {
+          "character_zones": {
+            "Thorn": "corner table",
+            "Lyra": "corner table"
+          },
+          "action_location": "corner table",
+          "spatial_constraints": [],
+          "destination_reachable_this_beat": true
+        },
+        "next_speakers": [
+          "Lyra"
+        ],
+        "perception_events": [
+          {
+            "event_kind": "observation",
+            "subject_id": "Lyra",
+            "content": "Lyra listens to Thorn and turns her cup in her hands.",
+            "witness_ids": [
+              "Thorn",
+              "Lyra"
+            ]
+          }
+        ],
+        "time_skip_summary": ""
+      }
+    }
+  ],
+  "character_response": [
+    {
+      "id": "roteiro.lyra.deadline",
+      "when": [
+        "You are Lyra.",
+        "mensageiro encapuzado entra"
+      ],
+      "response": {
+        "speech": "Thorn, aquele mensageiro está olhando para nós.",
+        "thought": "Finalmente alguém com respostas.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "lyra.turn3",
+      "when": [
+        "walks toward the bar"
+      ],
+      "response": {
+        "speech": "Fine, go charm the barkeep. I will be here guarding the glowing problem.",
+        "thought": "He is going to start a fight, I can feel it.",
+        "action_intent": "Lyra slips the medallion into her sleeve."
+      }
+    },
+    {
+      "id": "lyra.turn2",
+      "when": [
+        "sold out the Guard"
+      ],
+      "response": {
+        "speech": "Then we pay and leave quietly. No magic, I promise.",
+        "thought": "The barkeep was staring at my staff the whole night.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "lyra.turn1",
+      "when": [
+        "medallion is humming"
+      ],
+      "response": {
+        "speech": "It is not humming, it is resonating. There is a difference, Thorn.",
+        "thought": "The aura is stronger than yesterday. Something nearby is answering it.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.seraphine.turn6",
+      "when": [
+        "You are Seraphine Alvor.",
+        "placas serão reveladas"
+      ],
+      "response": {
+        "speech": "Quando o diretor quiser, não quando nós quisermos.",
+        "thought": "Ele está nervoso demais para alguém sem nada a esconder.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.seraphine.alone",
+      "when": [
+        "You are Seraphine Alvor."
+      ],
+      "response": {
+        "speech": null,
+        "thought": "Daqui da arquibancada não ouço nada do que dizem lá embaixo.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.mirella.turn4",
+      "when": [
+        "You are Mirella Valecourt.",
+        "estandarte do rank D"
+      ],
+      "response": {
+        "speech": "Que presságio conveniente para quem já está no rank D.",
+        "thought": "Não posso deixar ninguém ver que isso me assustou.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.mirella.turn3",
+      "when": [
+        "You are Mirella Valecourt.",
+        "sino toca três vezes"
+      ],
+      "response": {
+        "speech": "O sino nunca toca antes do anúncio.",
+        "thought": "Alguém abriu os arcos cedo demais.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.asword.turn3",
+      "when": [
+        "You are Asword.",
+        "sino toca três vezes"
+      ],
+      "response": {
+        "speech": "Link, isso foi o sino da masmorra. Fique atrás de mim.",
+        "thought": "Se algo sair daqueles arcos, eu vou primeiro.",
+        "action_intent": "Asword dá um passo à frente de Link."
+      }
+    },
+    {
+      "id": "turma.asword.turn2",
+      "when": [
+        "You are Asword.",
+        "placas viradas"
+      ],
+      "response": {
+        "speech": "Então vamos ficar de olho nela.",
+        "thought": "Mirella nunca olha para nada sem motivo.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.asword.turn1",
+      "when": [
+        "You are Asword.",
+        "fique do meu lado"
+      ],
+      "response": {
+        "speech": "Sempre, Link. Ninguém vai mexer com você hoje.",
+        "thought": "Preciso provar que mereço estar aqui.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "roteiro.lyra.turn4",
+      "when": [
+        "You are Lyra.",
+        "hooded courier pushes"
+      ],
+      "response": {
+        "speech": "That courier is coming straight for us, Thorn.",
+        "thought": "Finally, someone with answers.",
+        "action_intent": "Lyra grips her staff."
+      }
+    },
+    {
+      "id": "roteiro.lyra.turn3",
+      "when": [
+        "You are Lyra.",
+        "CLOCK SIGNAL"
+      ],
+      "response": {
+        "speech": "We could at least pretend to sleep.",
+        "thought": "The ruins will not wait forever.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "roteiro.lyra.turn3b",
+      "when": [
+        "You are Lyra.",
+        "candles burn lower"
+      ],
+      "response": {
+        "speech": "We could at least pretend to sleep.",
+        "thought": "The ruins will not wait forever.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "roteiro.lyra.turn2",
+      "when": [
+        "You are Lyra.",
+        "stained map"
+      ],
+      "response": {
+        "speech": "The ruins are marked twice. Someone has been there before us.",
+        "thought": "That second mark is fresh ink.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "roteiro.lyra.turn1",
+      "when": [
+        "You are Lyra.",
+        "ruins at dawn"
+      ],
+      "response": {
+        "speech": "Dawn? You do love a dramatic exit.",
+        "thought": "Who would hire two strangers for ruins nobody visits?",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "roteiro.lyra.turn3.beat2",
+      "when": [
+        "You are Lyra.",
+        "traces the second mark"
+      ],
+      "response": {
+        "speech": "This mark is newer than the others. Someone came back.",
+        "thought": "Fresh ink means a recent visitor.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.mirella.beat2",
+      "when": [
+        "You are Mirella Valecourt.",
+        "encara os arcos em silêncio"
+      ],
+      "response": {
+        "speech": "Eu não sei de nada. E vocês também não deveriam saber.",
+        "thought": "Meu pai avisou sobre o sino, mas não posso dizer.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.mirella.fallback",
+      "when": [
+        "You are Mirella Valecourt."
+      ],
+      "response": {
+        "speech": "Não tenho nada a dizer agora.",
+        "thought": "Preciso manter a compostura.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "turma.asword.fallback",
+      "when": [
+        "You are Asword."
+      ],
+      "response": {
+        "speech": "Estou de olho, Link.",
+        "thought": "Algo está errado neste salão.",
+        "action_intent": null
+      }
+    },
+    {
+      "id": "thornlyra.lyra.fallback",
+      "when": [
+        "You are Lyra."
+      ],
+      "response": {
+        "speech": "Hm. Go on, I am listening.",
+        "thought": "He is more worried than he admits.",
+        "action_intent": null
+      }
+    }
+  ],
+  "prose_narration": [
+    {
+      "id": "roteiro.prose.deadline",
+      "when": [
+        "mensageiro encapuzado entra"
+      ],
+      "response": {
+        "narration": "Um mensageiro encapuzado cruza a porta da taverna, os olhos procurando a dupla."
+      }
+    },
+    {
+      "id": "prose.turn3",
+      "when": [
+        "stops at the bar"
+      ],
+      "response": {
+        "narration": "Thorn shoulders through the drunk patrons and reaches the bar, his palm settled on the worn hilt of his longsword. Behind him, at the corner table, Lyra tucks something small and glowing out of sight."
+      }
+    },
+    {
+      "id": "prose.turn2",
+      "when": [
+        "lowers his voice"
+      ],
+      "response": {
+        "narration": "Rain drums harder against the shutters. Thorn bends toward Lyra until the candlelight catches the scar on his chin, and whatever he says is lost to the rest of the hall."
+      }
+    },
+    {
+      "id": "prose.turn1",
+      "when": [
+        "faint blue glow"
+      ],
+      "response": {
+        "narration": "Between the two of them, the medallion pulses with a faint blue light, steady as a heartbeat beneath the dim candles of Old Mork's tavern."
+      }
+    },
+    {
+      "id": "turma.prose.turn6",
+      "when": [
+        "pergunta em voz alta"
+      ],
+      "response": {
+        "narration": "A voz de Link atravessa o salão, e alguns professores erguem os olhos da mesa central."
+      }
+    },
+    {
+      "id": "turma.prose.turn4",
+      "when": [
+        "estandarte do rank D se solta"
+      ],
+      "response": {
+        "narration": "O estandarte do rank D despenca e se dobra no chão diante do primeiro arco."
+      }
+    },
+    {
+      "id": "turma.prose.turn3b",
+      "when": [
+        "encara os arcos em silêncio"
+      ],
+      "response": {
+        "narration": "Mirella encara os arcos em silêncio, a mão pousada na mesa de seleção."
+      }
+    },
+    {
+      "id": "turma.prose.turn3",
+      "when": [
+        "sino toca três vezes"
+      ],
+      "response": {
+        "narration": "Três badaladas ecoam pelo salão branco e os quatro arcos rangem ao mesmo tempo."
+      }
+    },
+    {
+      "id": "turma.prose.turn2",
+      "when": [
+        "fala baixo"
+      ],
+      "response": {
+        "narration": "Link se inclina para Asword, a voz perdida no murmúrio do salão."
+      }
+    },
+    {
+      "id": "turma.prose.turn1",
+      "when": [
+        "fique ao lado dele"
+      ],
+      "response": {
+        "narration": "No centro do salão, Link fala com Asword sob as lâmpadas de mana."
+      }
+    },
+    {
+      "id": "roteiro.prose.turn4",
+      "when": [
+        "hooded courier pushes"
+      ],
+      "response": {
+        "narration": "A hooded courier shoulders through the drinkers toward the corner table."
+      }
+    },
+    {
+      "id": "roteiro.prose.turn3.beat2",
+      "when": [
+        "traces the second mark"
+      ],
+      "response": {
+        "narration": "Lyra drags the map closer and runs a finger over the newest mark."
+      }
+    },
+    {
+      "id": "roteiro.prose.turn3",
+      "when": [
+        "candles burn lower"
+      ],
+      "response": {
+        "narration": "The candles burn lower and the rain does not let up."
+      }
+    },
+    {
+      "id": "roteiro.prose.turn2",
+      "when": [
+        "spreads the stained map"
+      ],
+      "response": {
+        "narration": "Thorn flattens the stained map, its creases dark with old rain."
+      }
+    },
+    {
+      "id": "roteiro.prose.turn1",
+      "when": [
+        "leave for the ruins at dawn"
+      ],
+      "response": {
+        "narration": "Thorn speaks of the ruins and of dawn, his voice low under the rain."
+      }
+    },
+    {
+      "id": "thornlyra.prose.fallback",
+      "when": [],
+      "response": {
+        "narration": "The rain keeps drumming on the shutters while the two of them talk in low voices."
+      }
+    }
+  ],
+  "character_move_suggestions": [
+    {
+      "id": "suggest.moves",
+      "when": [],
+      "response": {
+        "suggestions": [
+          {
+            "speech": "Barkeep, who was asking about us tonight?",
+            "thought": null,
+            "action_intent": null
+          },
+          {
+            "speech": null,
+            "thought": "Lyra is hiding something in that sleeve.",
+            "action_intent": null
+          },
+          {
+            "speech": null,
+            "thought": null,
+            "action_intent": "Thorn signals Lyra toward the back door."
+          }
+        ]
+      }
+    }
+  ],
+  "summarizer_output": [
+    {
+      "id": "historian.summary",
+      "when": [],
+      "response": {
+        "story_summary": "At night in Old Mork's tavern, Thorn told Lyra that the medallion was humming and asked her to put it away; Lyra answered that it was resonating, and a faint blue glow pulsed from it."
+      }
+    }
+  ],
+  "perspective_identity": [
+    {
+      "id": "perspective.lyra",
+      "when": [
+        "VIEWER: Lyra"
+      ],
+      "response": {
+        "people": [
+          {
+            "actor_ref": "Thorn",
+            "known_name": "Thorn",
+            "reference": "o guerreiro de cicatriz no queixo"
+          }
+        ]
+      }
+    },
+    {
+      "id": "perspective.thorn",
+      "when": [
+        "VIEWER: Thorn"
+      ],
+      "response": {
+        "people": [
+          {
+            "actor_ref": "Lyra",
+            "known_name": "Lyra",
+            "reference": "a maga elfa de cabelos prateados"
+          }
+        ]
+      }
+    },
+    {
+      "id": "perspective.roster.fallback",
+      "when": [],
+      "response": {
+        "people": {
+          "$each": "people.items.actor_ref",
+          "item": {
+            "actor_ref": "$value",
+            "known_name": "$value",
+            "reference": "colega de turma"
+          }
+        }
+      }
+    }
+  ],
+  "memory_revision": [
+    {
+      "id": "memory.revision",
+      "when": [],
+      "response": {
+        "memory_summary": "Na taverna de Old Mork, o medalhao brilhou e houve tensao com o taverneiro."
+      }
+    }
+  ],
+  "relationship_appraisal": [
+    {
+      "id": "appraisal.none",
+      "when": [],
+      "response": {
+        "shifts": []
+      }
+    }
+  ],
+  "drive_event_seed": [
+    {
+      "id": "drive.seed",
+      "when": [],
+      "response": {
+        "source_thread": "as placas de nome viradas sobre a mesa de seleção",
+        "event": "Um sino toca três vezes e os quatro arcos rangem ao mesmo tempo.",
+        "expected_delta": "a seleção parece começar antes do anúncio"
+      }
+    }
+  ],
+  "alignment_impulse": [
+    {
+      "id": "alignment.bold",
+      "when": [],
+      "response": {
+        "impulse": "bold"
+      }
+    }
+  ],
+  "roteiro_front_plan": [
+    {
+      "id": "roteiro.compile",
+      "when": [
+        "\"planning_mode\": \"compile\""
+      ],
+      "response": {
+        "operations": {
+          "create": [
+            {
+              "label": "O contrato misterioso",
+              "situation": "Thorn e Lyra discutem quem os contratou para ir às ruínas.",
+              "status": "active",
+              "fact_refs": [],
+              "participants": [
+                "Thorn",
+                "Lyra"
+              ],
+              "beat": {
+                "objective": "Descobrir quem contratou a dupla",
+                "exit_condition": "Alguém revela o nome do contratante",
+                "budget_resolutions": 3,
+                "physical_conditions": []
+              }
+            }
+          ]
+        },
+        "global_plan": {
+          "premise": "Uma dupla improvável descobre que foi contratada para despertar algo nas ruínas.",
+          "acts": [
+            {
+              "summary": "A noite na taverna antes da partida",
+              "exit_condition": "A dupla parte para as ruínas",
+              "duration_ticks": 2,
+              "world_event": "Um mensageiro encapuzado procura a dupla na taverna."
+            }
+          ]
+        },
+        "act_completed": false,
+        "act_evidence_refs": []
+      }
+    },
+    {
+      "id": "roteiro.event",
+      "when": [
+        "\"planning_mode\": \"event\""
+      ],
+      "response": {
+        "global_plan": {
+          "premise": "Um acontecimento inesperado muda o rumo da cena.",
+          "acts": [
+            {
+              "summary": "As consequências imediatas do acontecimento",
+              "exit_condition": "A cena reage ao acontecimento",
+              "duration_ticks": 0,
+              "world_event": ""
+            }
+          ]
+        },
+        "act_completed": false,
+        "act_evidence_refs": []
+      }
+    },
+    {
+      "id": "roteiro.maintain",
+      "when": [],
+      "response": {
+        "act_completed": false,
+        "act_evidence_refs": []
+      }
+    }
+  ],
+  "roteiro_delta_audit": [
+    {
+      "id": "roteiro_delta_audit.synth",
+      "when": [],
+      "response": {}
+    }
+  ],
+  "watcher_causal_intervention": [
+    {
+      "id": "watcher_causal_intervention.synth",
+      "when": [],
+      "response": {}
+    }
+  ],
+  "front_lifecycle": [
+    {
+      "id": "front_lifecycle.synth",
+      "when": [],
+      "response": {}
+    }
+  ],
+  "narrator_suggestions": [
+    {
+      "id": "narrator_suggestions.synth",
+      "when": [],
+      "response": {}
+    }
+  ]
+}

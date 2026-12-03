@@ -1,0 +1,30 @@
+CHARACTERS PRESENT:
+  NAME=Synthetic Ada
+    Personality: synthetic personality
+    Appearance: synthetic appearance
+    Outfit: synthetic blue coat
+  NAME=Synthetic Bo
+    Personality: synthetic personality
+    Appearance: synthetic appearance
+    Outfit: synthetic red scarf
+
+HISTORY:
+  Turn 4 | TYPE=speech | SPEAKER=Synthetic Ada: Synthetic prior speech
+  Turn 5 | TYPE=speech | SPEAKER=Synthetic Ada:   synthetic hello  
+
+CURRENT SCENE:
+  Location: Synthetic room
+  Time: synthetic noon
+  Physical facts: {"weather": "synthetic rain", "lamp": "synthetic lit"}
+
+CAPTURED PHYSICAL AUTHORITY (only these existing entity/dimension references are available):
+{"base_revision": 0, "base_front_revision": 0, "owner_front": null, "catalog": [], "required_reads": [], "state_vocabularies": {"vitality": ["active", "dead", "incapacitated"], "aperture": ["ajar", "closed", "open"], "security": ["locked", "sealed", "unlocked"], "integrity": ["damaged", "destroyed", "intact"], "traversability": ["clear", "obstructed"], "resource": ["ready", "spent"]}}
+Declare physical_proposal even for no change, with explicit empty arrays. Reads and consulted_refs must name every transition source and required current-condition read. Each registration/transition must cite its exact perception_event_index: registration uses scene_change or physical_outcome; transition uses physical_outcome, never an attempt or spoken claim. New entities are explicit registrations, not inferred from prose. Registration and transition of the same entity in one resolution are invalid. Program-owned provenance is not model-authored.
+
+CURRENT MOODS:
+  NAME=Synthetic Ada | Mood: synthetic alert
+  NAME=Synthetic Bo | Mood: synthetic curious
+
+PLUGIN CONTEXT:
+  PENDING DECISIONS IN THIS FRONT:
+  {"front": null, "decisions": []}

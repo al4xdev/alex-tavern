@@ -101,9 +101,7 @@ with httpx.Client(base_url=BASE, timeout=600) as client:
 
     # 4. what the player can actually read
     visible = [
-        record
-        for record in state["history"]
-        if record["content_type"] in ("narration", "speech")
+        record for record in state["history"] if record["content_type"] in ("narration", "speech")
     ]
     bad = [r for r in visible if id_re.search(r["content"])]
     check(

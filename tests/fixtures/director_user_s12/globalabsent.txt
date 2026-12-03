@@ -1,0 +1,12 @@
+CHARACTERS PRESENT:
+  NAME=Synthetic Ada
+    Personality: synthetic personality
+    Appearance: synthetic appearance
+    Outfit: synthetic blue coat
+
+CHARACTERS ELSEWHERE (not in the current scene):
+  NAME=Synthetic Bo
+
+HISTORY:
+  Turn 4 | TYPE=speech | SPEAKER=Synthetic Ada: Synthetic prior speech
+  Turn 5 | TYPE=speech | SPEAKER=Synthetic Ada:   synthetic hello  

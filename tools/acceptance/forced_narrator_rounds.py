@@ -98,9 +98,7 @@ with httpx.Client(base_url=BASE, timeout=600) as client:
         )
 
     # The skip variant: same routing, no player content at all.
-    posted = client.post(
-        f"/session/{sid}/turn", json={"skip": True, "force_speaker": "Narrator"}
-    )
+    posted = client.post(f"/session/{sid}/turn", json={"skip": True, "force_speaker": "Narrator"})
     check("the skip round was accepted", posted.status_code == 200, str(posted.status_code))
     skipped = posted.json()
     print(f"  skip round: next_speakers={skipped.get('next_speakers')}")

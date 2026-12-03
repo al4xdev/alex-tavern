@@ -165,9 +165,12 @@ async def main() -> None:
     print(f"total staging: {staging_total}  total repeats: {repeat_total}")
     (D / "blind_continuity_report.json").write_text(
         json.dumps(
-            [{"arm": a, "session": s, "staging": st, "repeats": rp, "report": rep}
-             for a, s, st, rp, rep in results],
-            indent=2, ensure_ascii=False,
+            [
+                {"arm": a, "session": s, "staging": st, "repeats": rp, "report": rep}
+                for a, s, st, rp, rep in results
+            ],
+            indent=2,
+            ensure_ascii=False,
         ),
         encoding="utf-8",
     )
