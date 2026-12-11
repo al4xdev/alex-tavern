@@ -1,7 +1,6 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Coroutine
-from dataclasses import replace
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -13,19 +12,15 @@ from backend_logic.catalog.presets.contracts import PresetName, PresetView
 from backend_logic.catalog.presets.read.contracts import Input as PresetReadInput
 from backend_logic.catalog.presets.read.run import run as read_preset
 from backend_logic.catalog.scenarios.contracts import PhysicalEntityDefinition
+from backend_logic.conversation.contracts import BoundaryError
 from backend_logic.llm.call.contracts import Output as CallOutput
-from backend_logic.presentation.contracts import OutputContext, OutputFilter, OutputTexts
 from backend_logic.runtime.application.capture.run import run as capture_model_binding
 from backend_logic.runtime.application.contracts import ModelBinding, RuntimeState
 from backend_logic.runtime.config.active.contracts import ActiveConfiguration
 from backend_logic.runtime.model.contracts import Input as ModelInput
 from backend_logic.runtime.model.run import run as run_model
-from backend_logic.sessions.compaction.complete.contracts import (
-    AfterCommitContext as CompactionAfterCommitContext,
-)
 from backend_logic.sessions.compaction.manual.contracts import Input as ManualCompactInput
 from backend_logic.sessions.compaction.manual.run import run as run_manual_compaction
-from backend_logic.sessions.compaction.prepare.assemble.contracts import Draft as CompactionDraft
 from backend_logic.sessions.compaction.prepare.contracts import Compacted, Report
 from backend_logic.sessions.compaction.prepare.progress.contracts import (
     Event as CompactionProgressEvent,
@@ -36,10 +31,6 @@ from backend_logic.sessions.compaction.prepare.progress.contracts import (
 from backend_logic.sessions.compaction.prepare.request.contracts import (
     Settings as CompactionSettings,
 )
-from backend_logic.sessions.compaction.restore.contracts import (
-    AfterCommitContext as RestoreAfterCommitContext,
-)
-from backend_logic.sessions.compaction.restore.contracts import ConflictContext
 from backend_logic.sessions.compaction.restore.contracts import Input as RestoreCompactionInput
 from backend_logic.sessions.compaction.restore.contracts import (
     Restored as RestoreRestored,
@@ -83,28 +74,23 @@ from backend_logic.sessions.setup.run import run as run_setup_session
 from backend_logic.sessions.start.contracts import Input as StartInput
 from backend_logic.sessions.start.contracts import ScenarioNotFoundError
 from backend_logic.sessions.start.run import run as run_start_session
-from backend_logic.sessions.state.contracts import SessionId, SessionState
+from backend_logic.sessions.state.contracts import SessionId
 from backend_logic.sessions.state.history_encode.run import run as run_history_encode
 from backend_logic.sessions.state.load.run import run as run_load_state
 from backend_logic.sessions.suggest.actions.contracts import Input as SuggestInput
 from backend_logic.sessions.suggest.actions.run import run as run_suggest_actions
-from backend_logic.sessions.turn.execute.contracts import (
-    AutomaticCompactionSummary,
-    TurnHooks,
-)
+from backend_logic.sessions.turn.execute.contracts import AutomaticCompactionSummary, TurnResult
 from backend_logic.sessions.turn.execute.contracts import Input as TurnInput
 from backend_logic.sessions.turn.execute.run import run as run_player_turn
 from backend_logic.sessions.turn.input.contracts import InputTexts, Submission
 from backend_logic.sessions.turn.settings.run import run as run_turn_settings
-from backend_logic.sessions.undo.contracts import (
-    AfterCommitContext as UndoAfterCommitContext,
-)
 from backend_logic.sessions.undo.contracts import Input as UndoInput
-from backend_logic.sessions.undo.contracts import NothingToUndo, UndoContext
+from backend_logic.sessions.undo.contracts import NothingToUndo
 from backend_logic.sessions.undo.run import run as run_undo_turn
 from backend_logic.world.characters.contracts import ActorId, Body, Character, Mind
 from backend_logic.world.scene.contracts import Scene
 
+from .commands import register_command_routes
 from .contracts import (
     AppDependencies,
     CharacterBody,
@@ -116,13 +102,10 @@ from .contracts import (
     StartSessionBody,
 )
 from .diagnostics import register_diagnostics
+from .extensions.mount import register_extension_routers
+from .plugins import register_plugin_routes
 from .secondary import register_secondary_routes
 from .security import install_security
-
-
-class _PassthroughOutputFilter:
-    async def filter(self, initial: OutputTexts, *, context: OutputContext) -> OutputTexts:
-        return initial
 
 
 class _StorePresetCatalog:
@@ -143,26 +126,6 @@ class _StorePresetCatalog:
 
     async def exists(self, preset_name: PresetName) -> bool:
         return (await self.read(preset_name)) is not None
-
-
-class _NoopConflictResolvers:
-    def owns(self, plugin_id: str) -> bool:
-        return False
-
-    async def resolve(
-        self, plugin_id: str, namespace: JsonValue, context: ConflictContext
-    ) -> JsonValue:
-        return namespace
-
-
-def _passthrough_output_filter() -> OutputFilter:
-    return _PassthroughOutputFilter()
-
-
-def _resolve_output_filter(deps: AppDependencies) -> OutputFilter:
-    if deps.output_filter is not None:
-        return deps.output_filter
-    return _passthrough_output_filter()
 
 
 class _BoundModelCall:
@@ -288,6 +251,56 @@ def _encode_compaction_summary(
     }
 
 
+def _encode_turn_result(result: TurnResult) -> dict[str, JsonValue]:
+    """The presented turn; the retry route returns it without the route-only `error`."""
+    effective_input: dict[str, JsonValue] | None = (
+        {
+            "speech": result.effective_input.speech,
+            "thought": result.effective_input.thought,
+            "action": result.effective_input.action,
+        }
+        if result.effective_input is not None
+        else None
+    )
+    return {
+        "narration": result.narration,
+        "character_responses": [
+            {
+                "character_id": str(item.character_id),
+                "speaker": item.speaker,
+                "speech": item.speech,
+                "thought": item.thought,
+                "action_intent": item.action_intent,
+            }
+            for item in result.character_responses
+        ],
+        "next_speakers": [str(speaker) for speaker in result.next_speakers],
+        "beats": [
+            {
+                "narration": beat.narration,
+                "character_responses": [
+                    {
+                        "character_id": str(item.character_id),
+                        "speaker": item.speaker,
+                        "speech": item.speech,
+                        "thought": item.thought,
+                        "action_intent": item.action_intent,
+                    }
+                    for item in beat.character_responses
+                ],
+                "next_speakers": [str(speaker) for speaker in beat.next_speakers],
+                "turn_number": beat.turn_number,
+            }
+            for beat in result.beats
+        ],
+        "burst_stop_reason": result.burst_stop_reason.value,
+        "turn_number": result.turn_number,
+        "effective_input": effective_input,
+        "transformed_fields": list(result.transformed_fields),
+        "automatic_compaction": _encode_compaction_summary(result.automatic_compaction),
+    }
+
+
 def _encode_compact_response(result: Compacted | Report) -> dict[str, JsonValue]:
     """Source CompactResponse (main.py 472-485) for both manual branches."""
     if isinstance(result, Compacted):
@@ -349,6 +362,22 @@ def _install_error_handlers(app: FastAPI) -> None:
             status_code=409, content={"code": "conversation_started", "message": str(exc)}
         )
 
+    @app.exception_handler(BoundaryError)
+    async def engine_boundary(request: Request, exc: BoundaryError) -> JSONResponse:
+        # Source main.py 194-206. The frontend retries only a committed output failure,
+        # and only through the presentation route with this operation id.
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "engine_transform_failed",
+                "detail": str(exc),
+                "phase": exc.phase,
+                "operation": exc.operation,
+                "operation_id": exc.operation_id,
+                "committed": exc.committed,
+            },
+        )
+
     @app.exception_handler(PresentationUnavailableError)
     async def presentation_unavailable(
         request: Request, exc: PresentationUnavailableError
@@ -369,26 +398,6 @@ def _install_error_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=422, content={"error": "invalid_request", "detail": str(exc)}
         )
-
-
-async def _noop_compaction_before_commit(draft: CompactionDraft) -> CompactionDraft:
-    return draft
-
-
-async def _noop_compaction_after_commit(context: CompactionAfterCommitContext) -> None:
-    return None
-
-
-async def _noop_restore_after_commit(context: RestoreAfterCommitContext) -> None:
-    return None
-
-
-async def _noop_undo_before_commit(state: SessionState, context: UndoContext) -> SessionState:
-    return state
-
-
-async def _noop_undo_after_commit(context: UndoAfterCommitContext) -> None:
-    return None
 
 
 # Source COMPACTION_KEEPALIVE_SECONDS: an SSE comment keeps idle proxies open.
@@ -590,11 +599,7 @@ def create_app(deps: AppDependencies) -> FastAPI:
             # preset and cast error, not the global invalid_request body.
             raise HTTPException(status_code=422, detail=str(error)) from error
         reader_state = await run_read_state(
-            session_id,
-            store=deps.runtime.store,
-            locks=deps.runtime.locks,
-            output_filter=_resolve_output_filter(deps),
-            new_operation_id=deps.new_operation_id,
+            session_id, store=deps.runtime.store, locks=deps.runtime.locks
         )
         return {
             "session_id": str(session_id),
@@ -626,23 +631,8 @@ def create_app(deps: AppDependencies) -> FastAPI:
 
     @app.post("/session/{session_id}/turn")
     async def player_turn(session_id: str, body: PlayerTurnBody) -> dict[str, JsonValue]:
-        effective_input_filter = (
-            deps.turn_hooks.input_filter
-            if deps.turn_hooks.input_filter is not None
-            else deps.input_filter
-        )
-        effective_output_filter = (
-            deps.turn_hooks.output_filter
-            if deps.turn_hooks.output_filter is not None
-            else _resolve_output_filter(deps)
-        )
-        # turn.execute projects every beat for the reader, then runs engine.output on
-        # the projected texts under the turn lock (source `_present_output`).
-        hooks: TurnHooks = replace(
-            deps.turn_hooks,
-            input_filter=effective_input_filter,
-            output_filter=effective_output_filter,
-        )
+        # turn.execute projects every beat for the reader, retains the projection for the
+        # retry route, then presents it under the turn lock (source `_present_output`).
         sid = SessionId(session_id)
         result = await run_player_turn(
             TurnInput(
@@ -667,56 +657,10 @@ def create_app(deps: AppDependencies) -> FastAPI:
             call=_model_call(deps),
             clock=deps.clock,
             new_operation_id=deps.new_operation_id,
-            hooks=hooks,
             sinks=deps.turn_sinks,
         )
-        effective_input: dict[str, JsonValue] | None = (
-            {
-                "speech": result.effective_input.speech,
-                "thought": result.effective_input.thought,
-                "action": result.effective_input.action,
-            }
-            if result.effective_input is not None
-            else None
-        )
-        return {
-            "narration": result.narration,
-            "character_responses": [
-                {
-                    "character_id": str(item.character_id),
-                    "speaker": item.speaker,
-                    "speech": item.speech,
-                    "thought": item.thought,
-                    "action_intent": item.action_intent,
-                }
-                for item in result.character_responses
-            ],
-            "next_speakers": [str(speaker) for speaker in result.next_speakers],
-            "beats": [
-                {
-                    "narration": beat.narration,
-                    "character_responses": [
-                        {
-                            "character_id": str(item.character_id),
-                            "speaker": item.speaker,
-                            "speech": item.speech,
-                            "thought": item.thought,
-                            "action_intent": item.action_intent,
-                        }
-                        for item in beat.character_responses
-                    ],
-                    "next_speakers": [str(speaker) for speaker in beat.next_speakers],
-                    "turn_number": beat.turn_number,
-                }
-                for beat in result.beats
-            ],
-            "burst_stop_reason": result.burst_stop_reason.value,
-            "turn_number": result.turn_number,
-            "effective_input": effective_input,
-            "transformed_fields": list(result.transformed_fields),
-            "automatic_compaction": _encode_compaction_summary(result.automatic_compaction),
-            "error": None,
-        }
+        # Source PlayerTurnResponse: the presented turn plus `error` (null on success).
+        return {**_encode_turn_result(result), "error": None}
 
     @app.post("/session/{session_id}/suggest")
     async def suggest_actions(session_id: str) -> dict[str, JsonValue]:
@@ -732,7 +676,6 @@ def create_app(deps: AppDependencies) -> FastAPI:
             store=deps.runtime.store,
             locks=deps.runtime.locks,
             call=_model_call(deps),
-            output_filter=_resolve_output_filter(deps),
             new_operation_id=deps.new_operation_id,
         )
         # Source SuggestResponse always carries `error` (null on success).
@@ -756,8 +699,6 @@ def create_app(deps: AppDependencies) -> FastAPI:
                 store=deps.runtime.store,
                 locks=deps.runtime.locks,
                 call=_model_call(deps),
-                before_commit=_noop_compaction_before_commit,
-                after_commit=_noop_compaction_after_commit,
                 log=deps.events,
                 encode=run_history_encode,
                 clock=deps.clock,
@@ -778,16 +719,16 @@ def create_app(deps: AppDependencies) -> FastAPI:
         )
 
     @app.post("/session/{session_id}/restore_compaction", response_model=None)
-    async def restore_compaction(session_id: str) -> Response | dict[str, JsonValue]:
+    async def restore_compaction(session_id: str) -> dict[str, JsonValue]:
         result = await run_restore_compaction(
             RestoreCompactionInput(session_id=SessionId(session_id)),
             store=deps.runtime.store,
             locks=deps.runtime.locks,
-            resolvers=_NoopConflictResolvers(),
-            after_commit=_noop_restore_after_commit,
             log=deps.events,
         )
-        # Source RestoreCompactionResponse; unresolved plugin conflicts answer 409.
+        # Source RestoreCompactionResponse. Its `plugin_conflicts` key stays on the wire,
+        # always empty: no core state can conflict on restore since schema36 (the Source
+        # 409 for unresolved plugin conflicts has no producer any more).
         if isinstance(result, RestoreRestored):
             return {
                 "restored": True,
@@ -801,8 +742,7 @@ def create_app(deps: AppDependencies) -> FastAPI:
                 "plugin_conflicts": [],
                 "error": None,
             }
-        conflicts: list[JsonValue] = list(result.plugin_conflicts or ())
-        payload: dict[str, JsonValue] = {
+        return {
             "restored": False,
             "undone": False,
             "compaction_id": None,
@@ -811,12 +751,9 @@ def create_app(deps: AppDependencies) -> FastAPI:
             "restored_records": None,
             "preserved_through_turn": None,
             "remaining_undo_depth": result.remaining_undo_depth,
-            "plugin_conflicts": conflicts,
+            "plugin_conflicts": [],
             "error": None,
         }
-        if conflicts:
-            return JSONResponse(status_code=409, content=payload)
-        return payload
 
     @app.post("/session/{session_id}/undo")
     async def undo_turn(session_id: str) -> dict[str, JsonValue]:
@@ -824,11 +761,7 @@ def create_app(deps: AppDependencies) -> FastAPI:
             UndoInput(session_id=SessionId(session_id)),
             store=deps.runtime.store,
             locks=deps.runtime.locks,
-            before_commit=_noop_undo_before_commit,
-            after_commit=_noop_undo_after_commit,
             log=deps.events,
-            output_filter=_resolve_output_filter(deps),
-            new_operation_id=deps.new_operation_id,
         )
         if isinstance(result, NothingToUndo):
             return {"undone": False}
@@ -880,11 +813,7 @@ def create_app(deps: AppDependencies) -> FastAPI:
     @app.get("/session/{session_id}/state")
     async def get_state(session_id: str) -> dict[str, JsonValue]:
         reader_state = await run_read_state(
-            SessionId(session_id),
-            store=deps.runtime.store,
-            locks=deps.runtime.locks,
-            output_filter=_resolve_output_filter(deps),
-            new_operation_id=deps.new_operation_id,
+            SessionId(session_id), store=deps.runtime.store, locks=deps.runtime.locks
         )
         return _reader_state_dict(encode_reader_state(reader_state))
 
@@ -894,8 +823,6 @@ def create_app(deps: AppDependencies) -> FastAPI:
             HistoryInput(session_id=SessionId(session_id), limit=limit),
             store=deps.runtime.store,
             locks=deps.runtime.locks,
-            output_filter=_resolve_output_filter(deps),
-            new_operation_id=deps.new_operation_id,
         )
         return [
             {
@@ -938,8 +865,6 @@ def create_app(deps: AppDependencies) -> FastAPI:
                 locks=deps.runtime.locks,
                 presets=presets,
                 log=deps.events,
-                output_filter=_resolve_output_filter(deps),
-                new_operation_id=deps.new_operation_id,
             )
         except PresenceRevisionConflictError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
@@ -964,13 +889,19 @@ def create_app(deps: AppDependencies) -> FastAPI:
             ),
             store=deps.runtime.store,
             locks=deps.runtime.locks,
-            output_filter=_resolve_output_filter(deps),
             new_operation_id=deps.new_operation_id,
         )
+        # Source returns the presented payload itself: no route-only `error` member.
+        if isinstance(payload, TurnResult):
+            return _encode_turn_result(payload)
         return _encode_retained_payload(payload)
 
     register_secondary_routes(app, deps)
     register_diagnostics(app, deps)
+    register_plugin_routes(app, deps)
+    register_command_routes(app, deps)
+    # Plugin routers go after the platform routes and before the static catch-all.
+    register_extension_routers(app)
     if deps.static_dir is not None and deps.static_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(deps.static_dir), html=True), name="static")
     return app

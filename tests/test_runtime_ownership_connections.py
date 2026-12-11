@@ -24,12 +24,7 @@ from backend_logic.runtime.application.capture.run import run as capture
 from backend_logic.runtime.application.configure.contracts import Input as ChangeInput
 from backend_logic.runtime.application.configure.pipeline import Pipe as ChangePipe
 from backend_logic.runtime.application.configure.run import run as configure
-from backend_logic.runtime.application.contracts import (
-    EvidenceFactory,
-    Input,
-    Plugins,
-    RuntimeState,
-)
+from backend_logic.runtime.application.contracts import EvidenceFactory, Input, RuntimeState
 from backend_logic.runtime.application.pipeline import Pipe as ApplicationPipe
 from backend_logic.runtime.application.run import run as application
 from backend_logic.runtime.bootstrap.experience.contracts import ExperienceId, Failure
@@ -39,12 +34,13 @@ from backend_logic.runtime.model.contracts import Input as ModelInput
 from backend_logic.runtime.model.pipeline import Pipe as ModelPipe
 from backend_logic.runtime.model.run import run as model
 from backend_logic.runtime.paths import RuntimePaths
-from backend_logic.runtime.providers.contracts import Registry
+from backend_logic.runtime.providers.builtin import run as builtin_providers
+from backend_logic.runtime.providers.contracts import Provider, Registry
 from backend_logic.sessions.state.contracts import SessionId
 from backend_logic.storage.files import FileStore, JsonValue
 from backend_logic.storage.locks import LockRegistry
 
-type FailurePoint = Literal["none", "boot", "bind", "shutdown", "body", "client"]
+type FailurePoint = Literal["body", "client"]
 
 
 class SyntheticError(RuntimeError):
@@ -93,54 +89,6 @@ class Reporter:
         raise AssertionError("No deferred bootstrap in these finite cases") from cause
 
 
-class PluginOwner:
-    def __init__(self, events: list[str], store: FileStore, failure: FailurePoint) -> None:
-        self.events, self.store, self.failure = events, store, failure
-        self.host: RuntimeState | None = None
-        self.registry: Registry | None = None
-
-    def boot(self, initial: Registry) -> None:
-        assert tuple(item.name for item in initial.entries) == ("llama_cpp", "deepseek")
-        assert self.host is None and not self.store.path("config.json").exists()
-        self.events.append("plugins-boot")
-        if self.failure == "boot":
-            raise SyntheticError("boot")
-        self.registry = initial
-
-    async def cleanup_failed_setups(self) -> Registry:
-        assert self.host is None and not self.store.path("config.json").exists()
-        self.events.append("failed-setup-cleanup")
-        assert self.registry is not None
-        return self.registry
-
-    def bind_host(self, runtime: RuntimeState) -> None:
-        assert runtime.store is self.store and not runtime.client.is_closed
-        assert self.store.path("config.json").is_file()
-        self.host = runtime
-        self.events.append("bind-host")
-        if self.failure == "bind":
-            raise SyntheticError("bind")
-
-    async def shutdown(self) -> None:
-        if self.host is not None:
-            assert self.host.lifetime.available and not self.host.client.is_closed
-        self.events.append("plugins-shutdown")
-        if self.failure == "shutdown":
-            raise SyntheticError("shutdown")
-
-
-class Factory:
-    def __init__(self, events: list[str], failure: FailurePoint = "none") -> None:
-        self.events, self.failure = events, failure
-        self.owner: PluginOwner | None = None
-
-    def create(self, *, store: FileStore, locks: LockRegistry) -> Plugins:
-        assert store.path("plugins/bootstrap.json").is_file()
-        self.events.append("plugins-construct")
-        self.owner = PluginOwner(self.events, store, self.failure)
-        return self.owner
-
-
 class Client(httpx.AsyncClient):
     def __init__(
         self, events: list[str], handler: Callable[[httpx.Request], httpx.Response]
@@ -154,11 +102,10 @@ class Client(httpx.AsyncClient):
 
 
 def finite_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def boot(pipe: ApplicationPipe) -> ApplicationPipe:
-        plugins = pipe.container.plugins
-        assert isinstance(plugins, PluginOwner) and pipe.container.client is None
-        plugins.boot(Registry((Llama(), DeepSeek())))
-        pipe.container.registry = await plugins.cleanup_failed_setups()
+    def register(pipe: ApplicationPipe) -> ApplicationPipe:
+        assert pipe.container.experience is not None and pipe.container.client is None
+        assert pipe.container.registry is None and pipe.container.binding is None
+        pipe.container.registry = Registry(builtin_providers.run())
         return pipe
 
     def open_client(
@@ -175,7 +122,7 @@ def finite_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
         state = pipe.container
         assert state.input is not None and state.store is not None and state.locks is not None
         assert state.config_lock is not None and state.binding is not None
-        assert state.client is not None and state.plugins is not None
+        assert state.client is not None
         state.sink = evidence.bind(store=state.store, locks=state.locks)
         state.runtime = RuntimeState(
             state.input.paths,
@@ -184,16 +131,9 @@ def finite_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
             state.config_lock,
             state.binding,
             state.client,
-            state.plugins,
             state.sink,
         )
-        state.plugins.bind_host(state.runtime)
-        state.host_bound = True
         return pipe
-
-    async def close_plugins(pipe: ApplicationPipe) -> None:
-        if pipe.container.plugins is not None:
-            await pipe.container.plugins.shutdown()
 
     async def close_client(pipe: ApplicationPipe) -> None:
         if pipe.container.runtime is not None:
@@ -230,10 +170,9 @@ def finite_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         return pipe
 
-    monkeypatch.setattr(ApplicationPipe, "boot_plugins", boot)
+    monkeypatch.setattr(ApplicationPipe, "register_providers", register)
     monkeypatch.setattr(ApplicationPipe, "open_client", open_client)
     monkeypatch.setattr(ApplicationPipe, "bind_runtime", bind)
-    monkeypatch.setattr(ApplicationPipe, "close_plugins", close_plugins)
     monkeypatch.setattr(ApplicationPipe, "close_client", close_client)
     monkeypatch.setattr(ChangePipe, "publish", publish)
     monkeypatch.setattr(ModelPipe, "prepare", prepare_model)
@@ -259,7 +198,7 @@ async def test_captured_operation_survives_config_switch_while_waiting_for_same_
         finite_leaves(monkeypatch)
     events: list[str] = []
     received: list[bytes] = []
-    factory, sink = Factory(events), Sink()
+    sink = Sink()
     evidence = Evidence(sink)
     instruction = (
         "- Do not use Unicode em dash (U+2014) or en dash (U+2013) anywhere in your writing; "
@@ -290,7 +229,6 @@ async def test_captured_operation_survives_config_switch_while_waiting_for_same_
 
     async with application(
         Input(RuntimePaths(tmp_path, tmp_path)),
-        plugins=factory,
         installer=Installer(events),
         reporter=Reporter(),
         now=clock,
@@ -339,24 +277,18 @@ async def test_captured_operation_survives_config_switch_while_waiting_for_same_
             await operation
         async with shared_lock:
             await model(request(), binding=current)
-        assert factory.owner is not None and factory.owner.host is runtime
-        assert events.count("bind-host") == 1 and len(received) == 2
+        assert len(received) == 2
     assert not old.lifetime.available and old.client.is_closed
     assert events == [
         "experience-sync",
         "experience-activate",
         "experience-environment",
-        "plugins-construct",
-        "plugins-boot",
-        "failed-setup-cleanup",
         "client-open",
-        "bind-host",
-        "plugins-shutdown",
         "client-close",
     ]
 
 
-@pytest.mark.parametrize("failure", ["boot", "bind", "shutdown", "body", "client"])
+@pytest.mark.parametrize("failure", ["body", "client"])
 @pytest.mark.parametrize("finite", [True, False])
 async def test_partial_lifetime_closes_only_acquired_resources_in_source_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: FailurePoint, finite: bool
@@ -364,8 +296,8 @@ async def test_partial_lifetime_closes_only_acquired_resources_in_source_order(
     if finite:
         finite_leaves(monkeypatch)
     events: list[str] = []
-    factory = Factory(events, failure)
     clients: list[Client] = []
+    runtimes: list[RuntimeState] = []
 
     def forbidden(item: httpx.Request) -> httpx.Response:
         raise AssertionError("Lifecycle cannot dispatch a model")
@@ -381,78 +313,65 @@ async def test_partial_lifetime_closes_only_acquired_resources_in_source_order(
     with pytest.raises(SyntheticError, match=failure):
         async with application(
             Input(RuntimePaths(tmp_path, tmp_path)),
-            plugins=factory,
             installer=Installer(events),
             reporter=Reporter(),
             now=clock,
             evidence=Evidence(Sink()),
             client_factory=client_factory,
-        ):
+        ) as runtime:
+            runtimes.append(runtime)
             if failure == "body":
                 raise SyntheticError("body")
-    assert events.count("plugins-shutdown") == 1
-    if failure in ("boot", "client"):
-        assert not clients and "client-close" not in events
+    if failure == "client":
+        assert not clients and not runtimes and "client-close" not in events
     else:
         assert len(clients) == 1 and clients[0].is_closed
-        assert events[-2:] == ["plugins-shutdown", "client-close"]
-        assert factory.owner is not None and factory.owner.host is not None
-        assert not factory.owner.host.lifetime.available
+        assert events[-1] == "client-close"
+        assert len(runtimes) == 1 and not runtimes[0].lifetime.available
 
 
 @pytest.mark.parametrize("finite", [True, False])
-async def test_configuration_uses_membership_returned_after_cleanup_await(
+async def test_configuration_uses_membership_returned_by_the_builtin_provider_seam(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finite: bool
 ) -> None:
+    """The registry the configuration is admitted against is exactly what
+    `runtime.providers.builtin.run` returned, in order, before any config exists."""
     if finite:
         finite_leaves(monkeypatch)
     events: list[str] = []
-    entered, release = asyncio.Event(), asyncio.Event()
-    factory = Factory(events)
 
-    class CleanupLlama(Llama):
+    class SeamLlama(Llama):
         def default_document(self) -> JsonValue:
             document = super().default_document()
             assert isinstance(document, dict)
-            document["model"] = "cleanup-model"
+            document["model"] = "seam-model"
             return document
 
-    replacement = CleanupLlama()
-    final = Registry((replacement, DeepSeek()))
+    replacement = SeamLlama()
 
-    async def cleanup(owner: PluginOwner) -> Registry:
-        assert owner.registry is not None and owner.registry is not final
-        entered.set()
-        await release.wait()
+    def seam() -> tuple[Provider, ...]:
         assert not (tmp_path / "config.json").exists()
-        events.append("failed-setup-cleanup")
-        return final
+        events.append("builtin-providers")
+        return (replacement, DeepSeek())
 
-    monkeypatch.setattr(PluginOwner, "cleanup_failed_setups", cleanup)
+    monkeypatch.setattr(builtin_providers, "run", seam)
 
     def forbidden(item: httpx.Request) -> httpx.Response:
         raise AssertionError("Startup cannot dispatch a model")
 
-    async def start() -> None:
-        async with application(
-            Input(RuntimePaths(tmp_path, tmp_path)),
-            plugins=factory,
-            installer=Installer(events),
-            reporter=Reporter(),
-            now=clock,
-            evidence=Evidence(Sink()),
-            client_factory=lambda: Client(events, forbidden),
-        ) as runtime:
-            assert runtime.current.registry is final
-            assert runtime.current.registry.entries[0] is replacement
-            assert runtime.current.active.provider.settings.model == "cleanup-model"
-            assert capture(runtime).defaults.provider.settings.model == "cleanup-model"
-
-    startup = asyncio.create_task(start())
-    await entered.wait()
-    try:
-        assert factory.owner is not None and factory.owner.host is None
-        assert not (tmp_path / "config.json").exists()
-    finally:
-        release.set()
-        await startup
+    async with application(
+        Input(RuntimePaths(tmp_path, tmp_path)),
+        installer=Installer(events),
+        reporter=Reporter(),
+        now=clock,
+        evidence=Evidence(Sink()),
+        client_factory=lambda: Client(events, forbidden),
+    ) as runtime:
+        assert tuple(item.name for item in runtime.current.registry.entries) == (
+            "llama_cpp",
+            "deepseek",
+        )
+        assert runtime.current.registry.entries[0] is replacement
+        assert runtime.current.active.provider.settings.model == "seam-model"
+        assert capture(runtime).defaults.provider.settings.model == "seam-model"
+    assert events.count("builtin-providers") == 1

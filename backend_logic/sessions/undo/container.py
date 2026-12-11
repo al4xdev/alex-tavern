@@ -3,11 +3,19 @@ from typing import Literal
 
 from ..compaction.checkpoint.contracts import Checkpoint
 from ..state.contracts import SessionState
-from .contracts import Input, Output, UndoContext
+from .contracts import Input, Output
 from .prepare.contracts import UndoDraft
 
 type Stage = Literal[
-    "empty", "loaded", "read", "prepared", "hooked", "admitted", "published", "settled"
+    "empty",
+    "loaded",
+    "read",
+    "prepared",
+    "candidate",
+    "admitted",
+    "published",
+    "observed",
+    "settled",
 ]
 
 
@@ -18,6 +26,5 @@ class Container:
     state: SessionState | None = None
     checkpoint: Checkpoint | None = None
     draft: UndoDraft | None = None
-    context: UndoContext | None = None
     candidate: SessionState | None = None
     output: Output | None = None

@@ -232,32 +232,33 @@ def test_restore_validates_actual_hashes_and_preserves_later_empty_inputs(
     assert initial == unchanged
 
 
-def test_schema35_checkpoint5_fixture_tags_preserve_history_hashes() -> None:
+def test_schema36_checkpoint6_fixture_tags_preserve_history_hashes() -> None:
     sample = publication_case("schema-bump", compacted=True)
     checkpoint, document = sample.initial.checkpoint, sample.checkpoint_document
     assert checkpoint is not None and document is not None
     assert (
-        sample.published.state.schema_version == sample.published.document["schema_version"] == 35
+        sample.published.state.schema_version == sample.published.document["schema_version"] == 36
     )
-    assert sample.before_document["schema_version"] == 35
-    assert checkpoint.schema_version == document["schema_version"] == 5
-    # Captured from this synthetic fixture before the visibility-version bump.
-    # Version tags are not part of the history-only canonical hash payload.
+    assert sample.before_document["schema_version"] == 36
+    assert checkpoint.schema_version == document["schema_version"] == 6
+    # Captured from this synthetic fixture after the schema 36 removal of the undo
+    # snapshot `plugins` member, which is part of the hashed history payload (the 35
+    # values were a79cc27c... and 543d9884...). Version tags are not hashed.
     assert checkpoint.before_history_hash == (
-        "a79cc27cdd030b7b073c5d1666aaf4543e08cd23d45225334fbd33b04cb12b46"
+        "02504a3363e26ad29cb0007cc8344a802a34b9eaa5626554db4950c9ce8ef9fd"
     )
     assert checkpoint.after_history_hash == (
-        "543d9884e1ec25de3b8a95a39a16b8f3aa598f405197e9807a644883bdbeebbe"
+        "5813e6414a6719b8578a2efa6bc524787d8c0b3621dd0f4c0b6d1254f8f11981"
     )
     assert document["before_history_hash"] == checkpoint.before_history_hash
     assert document["after_history_hash"] == checkpoint.after_history_hash
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4, 6])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 7])
 def test_checkpoint_schema_rejection_precedes_unimplemented_history_codec(version: int) -> None:
     sample = publication_case("old-checkpoint", compacted=True)
     checkpoint = sample.initial.checkpoint
-    assert checkpoint is not None and checkpoint.schema_version == 5
+    assert checkpoint is not None and checkpoint.schema_version == 6
     state = sample.initial.candidate
     initial = RestoreInput(
         state.history,

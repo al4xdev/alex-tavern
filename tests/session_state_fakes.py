@@ -1,8 +1,8 @@
-"""Finite schema35 fixtures, not a production decoder or old-runtime import.
+"""Finite schema36 fixtures, not a production decoder or old-runtime import.
 
 The two sides are authored explicitly: no asdict/Any encoder and no arbitrary input
 parser hidden in the fake. The decoder accepts only the supplied complete documents.
-Wire/anchor expectations: docs/design/session-schema.md, schema35/checkpoint5.
+Wire/anchor expectations: docs/design/session-schema.md, schema36/checkpoint6.
 """
 
 import asyncio
@@ -19,7 +19,6 @@ from backend_logic.sessions.state.contracts import (
 )
 from backend_logic.sessions.state.decode import run as decoding
 from backend_logic.sessions.state.decode.pipeline import Pipe as DecodePipe
-from backend_logic.sessions.state.extensions import PluginDocuments
 from backend_logic.sessions.state.history import (
     HistoryRecord,
     InputHistory,
@@ -53,7 +52,6 @@ def case(identity: str, revision: int, private_text: str) -> Case:
         turns_since_injected_event=0,
         bodies={actor: deepcopy(body)},
         moods={actor: "calm"},
-        plugins=PluginDocuments({"fixture": {"note": private_text}}),
         perspectives={},
         dispositions=Dispositions({}),
         narrative_tick=0,
@@ -74,7 +72,6 @@ def case(identity: str, revision: int, private_text: str) -> Case:
         narrator_directives="A quiet encounter.",
         story_summary="",
         revision=revision,
-        plugin_state=PluginDocuments({"fixture": {"note": private_text}}),
         compaction_stack=[],
         character_preset_ids={},
         scenario_source_id="harbor",
@@ -87,7 +84,7 @@ def case(identity: str, revision: int, private_text: str) -> Case:
         dispositions=Dispositions({}),
         durable_state=DurableState(),
         front_state=fronts,
-        schema_version=35,
+        schema_version=36,
     )
     scene_wire: dict[str, JsonValue] = {
         "location": "Harbor",
@@ -122,7 +119,6 @@ def case(identity: str, revision: int, private_text: str) -> Case:
         "turns_since_injected_event": 0,
         "bodies": {"C1": deepcopy(body_wire)},
         "moods": {"C1": "calm"},
-        "plugins": {"fixture": {"note": private_text}},
         "perspectives": {},
         "dispositions": {"per_dyad": {}},
         "narrative_tick": 0,
@@ -166,7 +162,6 @@ def case(identity: str, revision: int, private_text: str) -> Case:
         "narrator_directives": "A quiet encounter.",
         "story_summary": "",
         "revision": revision,
-        "plugin_state": {"fixture": {"note": private_text}},
         "compaction_stack": [],
         "character_preset_ids": {},
         "scenario_source_id": "harbor",
@@ -190,7 +185,7 @@ def case(identity: str, revision: int, private_text: str) -> Case:
         "dispositions": {"per_dyad": {}},
         "durable_state": {"physical_entities": {}},
         "front_state": fronts_wire,
-        "schema_version": 35,
+        "schema_version": 36,
     }
     return Case(document, state)
 

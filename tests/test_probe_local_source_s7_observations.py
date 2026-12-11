@@ -20,7 +20,7 @@ from local_capture_fakes import (
     physical_case,
 )
 from physical_capture_fakes import baseline, observed_physical
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.bodies.capture import run as bodies
 from backend_logic.roles.director.bodies.capture.contracts import CapturedBody
@@ -103,9 +103,7 @@ async def test_actual_s7_probe_capture(case: LocalCase, monkeypatch: pytest.Monk
         checked_before = deepcopy(checked)
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s7-observation",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -262,7 +260,6 @@ async def test_actual_s7_probe_capture(case: LocalCase, monkeypatch: pytest.Monk
                 assert row.before.scene is not source.before.scene
                 assert row.before.bodies is not source.before.bodies
                 assert row.before.moods is not source.before.moods
-                assert row.before.plugins is not source.before.plugins
                 assert row.before.perspectives is not source.before.perspectives
                 assert row.before.dispositions is not source.before.dispositions
                 assert row.before.durable_state is not source.before.durable_state
@@ -291,7 +288,7 @@ async def test_actual_s7_probe_capture(case: LocalCase, monkeypatch: pytest.Monk
                 assert actual.local.history[1].record.audience == ()
                 assert actual.local.history[4].record.audience is None
                 assert actual.local.history[5].record.audience == (ActorId("C2"),)
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
         assert (
             state == canonical
             and checked == checked_before
@@ -304,7 +301,6 @@ async def test_actual_s7_probe_capture(case: LocalCase, monkeypatch: pytest.Monk
             item.before.scene.physical_facts.clear()
             item.before.bodies.clear()
             item.before.moods.clear()
-            item.before.plugins.by_plugin.clear()
             item.before.watcher.quiet_turns += 1
             item.before.front_state.events.clear()
             for record in item.records:

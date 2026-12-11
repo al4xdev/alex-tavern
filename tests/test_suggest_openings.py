@@ -9,9 +9,7 @@ import pytest
 from test_compaction_manual import SID
 from test_compaction_restore import Harness
 from test_llm_exchange_connections import Bytes
-from test_presentation_retry_and_history import BadFilter, UpperFilter
 from test_runtime_binding_connections import Sink, Store, runtime_for
-from test_undo_turn import Passthrough
 
 from backend_logic.conversation.contracts import BoundaryError
 from backend_logic.llm.call.contracts import CallError
@@ -27,6 +25,9 @@ from backend_logic.sessions.errors import ConversationAlreadyStartedError, Sessi
 from backend_logic.sessions.openings import run as suggesting_openings
 from backend_logic.sessions.openings.contracts import Input as SuggestOpeningsInput
 from backend_logic.sessions.presentation.contracts import OpeningSuggestionsPayload
+from backend_logic.sessions.presentation.present.opening_suggestions import (
+    run as presenting_openings,
+)
 from backend_logic.sessions.presentation.retry import run as retrying_presentation
 from backend_logic.sessions.presentation.retry.contracts import Input as RetryInput
 from backend_logic.sessions.state.contracts import SessionId
@@ -142,7 +143,6 @@ async def test_basic_openings_wire_privacy_and_retention(tmp_path: Path) -> None
             store=run.store,
             locks=run.locks,
             call=_caller(runtime),
-            output_filter=Passthrough(),
             new_operation_id=lambda: "1" * 32,
         )
 
@@ -208,7 +208,6 @@ async def test_max_tokens_bounds_directives_and_language(tmp_path: Path) -> None
             store=run.store,
             locks=run.locks,
             call=_caller(runtime, language="Portuguese"),
-            output_filter=Passthrough(),
             new_operation_id=lambda: "2" * 32,
         )
         _seed_empty(run, directives=" \n\t ")
@@ -217,7 +216,6 @@ async def test_max_tokens_bounds_directives_and_language(tmp_path: Path) -> None
             store=run.store,
             locks=run.locks,
             call=_caller(runtime, language="Portuguese"),
-            output_filter=Passthrough(),
             new_operation_id=lambda: "3" * 32,
         )
 
@@ -263,7 +261,6 @@ async def test_already_started_and_missing_session_errors(tmp_path: Path) -> Non
                 store=run.store,
                 locks=run.locks,
                 call=_caller(runtime),
-                output_filter=Passthrough(),
                 new_operation_id=lambda: "4" * 32,
             )
         with pytest.raises(SessionNotFoundError):
@@ -272,7 +269,6 @@ async def test_already_started_and_missing_session_errors(tmp_path: Path) -> Non
                 store=run.store,
                 locks=run.locks,
                 call=_caller(runtime),
-                output_filter=Passthrough(),
                 new_operation_id=lambda: "5" * 32,
             )
 
@@ -280,7 +276,9 @@ async def test_already_started_and_missing_session_errors(tmp_path: Path) -> Non
     assert not run.store.path(f"sessions/{SID}/presentation.json").exists()
 
 
-async def test_output_filter_transform_failure_and_retry_recovery(tmp_path: Path) -> None:
+async def test_presentation_seam_failure_and_retry_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Harness(tmp_path)
     _seed_empty(run)
     calls = 0
@@ -290,7 +288,17 @@ async def test_output_filter_transform_failure_and_retry_recovery(tmp_path: Path
         calls += 1
         return _reply({"suggestions": list(MOCK_ITEMS)})
 
-    upper = UpperFilter()
+    # A wrapper at the opening-suggestions presentation seam (the former engine.output).
+    seen: list[OpeningSuggestionsPayload] = []
+    failing = False
+
+    async def upper(initial: OpeningSuggestionsPayload) -> OpeningSuggestionsPayload:
+        seen.append(initial)
+        if failing:
+            raise RuntimeError("presentation boom")
+        return OpeningSuggestionsPayload([item.upper() for item in initial.suggestions])
+
+    monkeypatch.setattr(presenting_openings, "run", upper)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
         runtime = runtime_for(_rt_store(tmp_path), client)
         transformed = await suggesting_openings.run(
@@ -298,21 +306,19 @@ async def test_output_filter_transform_failure_and_retry_recovery(tmp_path: Path
             store=run.store,
             locks=run.locks,
             call=_caller(runtime),
-            output_filter=upper,
             new_operation_id=lambda: "6" * 32,
         )
         assert transformed == OpeningSuggestionsPayload([s.upper() for s in EXPECTED_SUGGESTIONS])
-        assert upper.keys == [["suggestions/0", "suggestions/1", "suggestions/2"]]
-        assert upper.contexts[0].turn_number == 1
+        assert seen == [OpeningSuggestionsPayload(EXPECTED_SUGGESTIONS)]
 
-        # Case 7: failing output filter retains before failing; retry succeeds with 0 LLM calls.
+        # Case 7: a failing presentation retains before failing; retry succeeds with 0 LLM calls.
+        failing = True
         with pytest.raises(BoundaryError) as caught:
             await suggesting_openings.run(
                 SuggestOpeningsInput(SessionId(SID), TokenCount(2048)),
                 store=run.store,
                 locks=run.locks,
                 call=_caller(runtime),
-                output_filter=BadFilter("erase"),
                 new_operation_id=lambda: "7" * 32,
             )
         err = caught.value
@@ -323,11 +329,11 @@ async def test_output_filter_transform_failure_and_retry_recovery(tmp_path: Path
             False,
         )
         assert calls == 2
+        monkeypatch.undo()
         recovered = await retrying_presentation.run(
             RetryInput(SessionId(SID), "opening-suggestions", "7" * 32),
             store=run.store,
             locks=run.locks,
-            output_filter=Passthrough(),
             new_operation_id=lambda: "8" * 32,
         )
         assert recovered == OpeningSuggestionsPayload(EXPECTED_SUGGESTIONS)
@@ -376,7 +382,6 @@ async def test_invalid_schema_retries_and_http_400_single_attempt(tmp_path: Path
                     store=run.store,
                     locks=run.locks,
                     call=_caller(runtime, sleeps),
-                    output_filter=Passthrough(),
                     new_operation_id=lambda: "9" * 32,
                 )
             assert calls - before == 3
@@ -389,7 +394,6 @@ async def test_invalid_schema_retries_and_http_400_single_attempt(tmp_path: Path
                 store=run.store,
                 locks=run.locks,
                 call=_caller(runtime, sleeps),
-                output_filter=Passthrough(),
                 new_operation_id=lambda: "a" * 32,
             )
         assert calls - before == 1

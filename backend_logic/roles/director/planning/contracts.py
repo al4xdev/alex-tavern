@@ -12,7 +12,6 @@ class Input:
 
     capture: CaptureInput
     direction: Direction | None
-    extra_context: tuple[str, ...]
 
 
 @dataclass(frozen=True, repr=False)

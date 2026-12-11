@@ -1,4 +1,4 @@
-"""Schema35 whole-input history with stable historical authors introduced in34.
+"""Schema36 whole-input history with stable historical authors introduced in34.
 
 Compacted prefix identity survives an empty undo suffix. No synthetic narration,
 parallel anchor store or independently incremented current-turn counter.
@@ -14,8 +14,6 @@ from backend_logic.world.direction.contracts import Direction
 from backend_logic.world.fronts.contracts import FrontState
 from backend_logic.world.physical.contracts import DurableState
 from backend_logic.world.scene.contracts import Scene
-
-from .extensions import PluginDocuments
 
 type ContentType = Literal["speech", "thought", "narration", "action"]
 type AudienceOrigin = Literal["whisper", "zone", "cluster"]
@@ -58,7 +56,6 @@ class UndoSnapshot:
     turns_since_injected_event: int
     bodies: dict[ActorId, Body]
     moods: dict[ActorId, str]
-    plugins: PluginDocuments
     perspectives: dict[ActorId, Perspective]
     dispositions: Dispositions
     narrative_tick: int

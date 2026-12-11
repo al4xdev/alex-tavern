@@ -22,7 +22,7 @@ from local_capture_fakes import (
     physical_case,
 )
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.prompts.user.prepare.contracts import GlobalHistory, LocalHistory
 from backend_logic.roles.director.references.capture import run as references
@@ -134,9 +134,7 @@ async def test_actual_s9_user_preparation(
         checked = checking.run(submission(baseline(physical_case(case))))
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s9-observation",
         )
         draft = drafting.run(DraftInput(prepared, None))
         draft_before = deepcopy(draft)
@@ -246,5 +244,5 @@ async def test_actual_s9_user_preparation(
         assert context.extra_context == observed_extra(case)
         assert context.extra_context is actual.system.captured.planning.planning.director_lines
         assert draft == draft_before and state == before and lock.locked()
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
     assert not lock.locked() and locks.session(state.session_id) is lock

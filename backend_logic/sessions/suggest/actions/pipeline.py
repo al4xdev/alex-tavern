@@ -1,7 +1,6 @@
 from collections.abc import Callable
 from typing import Self
 
-from backend_logic.presentation.contracts import OutputFilter
 from backend_logic.roles.character.act.contracts import ModelCall
 from backend_logic.roles.suggest.moves import run as suggesting
 from backend_logic.roles.suggest.moves.contracts import Input as MovesInput
@@ -13,7 +12,7 @@ from ...presentation.present import run as presenting
 from ...presentation.present.contracts import Input as PresentInput
 from ...state.load import run as loading
 from .container import Container, Stage
-from .contracts import Input, SuggestionsOutputHook
+from .contracts import Input
 
 
 class Pipe:
@@ -76,31 +75,11 @@ class Pipe:
         self.container.stage = "suggested"
         return self
 
-    async def filter_output(self, *, hook: SuggestionsOutputHook | None) -> Self:
+    async def present(self, *, store: FileStore, new_operation_id: Callable[[], str]) -> Self:
         self._require("suggested")
-        state, target_id, suggestions = (
-            self.container.state,
-            self.container.target_id,
-            self.container.suggestions,
-        )
-        if state is None or target_id is None or suggestions is None:
-            raise RuntimeError("Suggest-actions filtering requires generated suggestions")
-        if hook is not None:
-            self.container.suggestions = await hook(list(suggestions), state, target_id)
-        self.container.stage = "filtered"
-        return self
-
-    async def present(
-        self,
-        *,
-        store: FileStore,
-        output_filter: OutputFilter,
-        new_operation_id: Callable[[], str],
-    ) -> Self:
-        self._require("filtered")
         state, suggestions = self.container.state, self.container.suggestions
         if state is None or suggestions is None:
-            raise RuntimeError("Suggest-actions presentation requires filtered suggestions")
+            raise RuntimeError("Suggest-actions presentation requires generated suggestions")
         presented = await presenting.run(
             PresentInput(
                 state,
@@ -109,7 +88,6 @@ class Pipe:
                 retain=True,
             ),
             store=store,
-            output_filter=output_filter,
             new_operation_id=new_operation_id,
         )
         if not isinstance(presented, SuggestionsPayload):

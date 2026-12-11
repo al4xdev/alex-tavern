@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
-from test_http_adapter import _NoopDebugLog, _NoopPlugins
+from test_http_adapter import _NoopDebugLog
 from test_llm_exchange_connections import Bytes
 
 from backend_frontend.http.app import create_app
@@ -182,7 +182,6 @@ def _runtime_for(
         RLock(),
         ConfigurationBinding(stored, select_active(stored), registry),
         client,
-        _NoopPlugins(),
         _NoopDebugLog(),
     )
 

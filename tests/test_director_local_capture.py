@@ -116,7 +116,7 @@ def test_selected_records_detach_whole_anchor_once_after_events(
 ) -> None:
     candidate = initial()
     source = candidate.history.inputs[1]
-    source.before.plugins.by_plugin["opaque.fixture"] = {"nested": ["private", {"number": 7}]}
+    source.before.scene.zones["opaque"] = ["private", "nested"]
     source.automatic_compaction_checkpoint_id = "synthetic-checkpoint"
     source.records.append(
         HistoryRecord(ActorId("C2"), "owned private", "thought", True, None, "zone")
@@ -145,9 +145,9 @@ def test_selected_records_detach_whole_anchor_once_after_events(
         assert row.before == source.before and row.before is not source.before
         assert row.before is actual.history[0].before
         assert row.automatic_compaction_checkpoint_id == "synthetic-checkpoint"
-        assert row.before.plugins is not source.before.plugins
-        assert row.before.plugins.by_plugin is not source.before.plugins.by_plugin
-    source.before.plugins.by_plugin.clear()
+        assert row.before.scene is not source.before.scene
+        assert row.before.scene.zones["opaque"] is not source.before.scene.zones["opaque"]
+    source.before.scene.zones["opaque"].clear()
     source.before.watcher.quiet_turns += 1
     source.before.scene.physical_facts.clear()
     source.records[-1].content = "changed"

@@ -1,21 +1,9 @@
-"""Checkpoint schema5 retains grouped history under current identity visibility rules."""
+"""Checkpoint schema6 retains grouped history under current identity visibility rules."""
 
 from dataclasses import dataclass
 from typing import Literal
 
-from backend_logic.storage.files import JsonValue
-
 from ...state.history import InputHistory
-
-
-@dataclass(frozen=True, repr=False)
-class PluginDelta:
-    # JSON is confined to opaque external plugin-owned values, not core snapshots.
-    path: str
-    before_exists: bool
-    before: JsonValue
-    after_exists: bool
-    after: JsonValue
 
 
 @dataclass(frozen=True, repr=False)
@@ -34,4 +22,3 @@ class Checkpoint:
     before_story_summary_hash: str
     after_history_hash: str
     after_story_summary_hash: str
-    plugin_state_delta: list[PluginDelta]

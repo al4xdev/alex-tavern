@@ -1,10 +1,13 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from backend_logic.sessions.turn.execute.contracts import TurnResult
 from backend_logic.storage.files import JsonValue
 from backend_logic.storage.wire import Fields, array, obj, string
 
-type RetainableOperation = Literal["suggestions", "opening-suggestions"]
+from .turn_wire import decode_turn, encode_turn
+
+type RetainableOperation = Literal["turn", "suggestions", "opening-suggestions"]
 
 
 @dataclass(frozen=True, repr=False)
@@ -24,10 +27,14 @@ class OpeningSuggestionsPayload:
     suggestions: list[str]
 
 
-type RetainablePayload = SuggestionsPayload | OpeningSuggestionsPayload
+# A retained "turn" is the committed turn already projected for the controlled actor,
+# the exact value its presentation run receives (never the canonical beats).
+type RetainablePayload = TurnResult | SuggestionsPayload | OpeningSuggestionsPayload
 
 
 def encode_payload(payload: RetainablePayload) -> JsonValue:
+    if isinstance(payload, TurnResult):
+        return encode_turn(payload)
     if isinstance(payload, SuggestionsPayload):
         return {
             "suggestions": [
@@ -39,6 +46,8 @@ def encode_payload(payload: RetainablePayload) -> JsonValue:
 
 
 def decode_payload(operation: RetainableOperation, document: JsonValue) -> RetainablePayload:
+    if operation == "turn":
+        return decode_turn(document, "payload")
     fields = Fields(document, "payload", ("suggestions",))
     items = array(fields.value("suggestions"), fields.at("suggestions"))
     if operation == "suggestions":

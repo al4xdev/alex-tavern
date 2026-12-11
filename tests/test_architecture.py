@@ -85,7 +85,6 @@ import backend_frontend
 import backend_logic.catalog
 import backend_logic.world
 import backend_logic.sessions
-import backend_logic.presentation
 import backend_logic.conversation
 import backend_logic.runtime.bootstrap
 import backend_logic.runtime.config
@@ -110,7 +109,6 @@ packages = (
     backend_frontend,
     backend_logic.catalog, backend_logic.world,
     backend_logic.sessions,
-    backend_logic.presentation,
     backend_logic.conversation,
     backend_logic.runtime.bootstrap, backend_logic.runtime.config,
     backend_logic.runtime.providers,

@@ -1,45 +1,51 @@
+"""Journal records keep the original wire shape `{ts, event, plugin_id, details}`.
+
+Event names are an open vocabulary: plugins journal their own (`model.call`, ...) next to
+the platform's (`loaded`, `disabled_for_boot`, `crashed`, `boot_blame`,
+`permission_access`). Details are redacted before they are written, never on read.
+
+The journal is `<data root>/plugins/events.jsonl`, append-only. One process-local lock
+(`journal/lock.py`) serializes appends and reads under the supported single-process
+deployment; another process appending concurrently is out of scope.
+"""
+
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
 
 from backend_logic.plugins.contracts import PluginId
+from backend_logic.storage.files import JsonValue
 
 JOURNAL_PATH = "plugins/events.jsonl"
 
-type PluginEventKind = Literal[
-    "loaded",
-    "setup_failed",
-    "crashed",
-    "disabled_for_boot",
-    "unloaded",
-    "input_filter_failed",
-    "output_filter_failed",
-]
 
-
-@dataclass(frozen=True, repr=False)
+@dataclass(frozen=True)
 class PluginEvent:
-    timestamp: str
+    ts: str
+    event: str
     plugin_id: PluginId
-    kind: PluginEventKind
-    hook: str | None = None
-    error_type: str | None = None
-    detail: str = ""
+    details: Mapping[str, JsonValue]
 
 
-@dataclass(frozen=True, repr=False)
+@dataclass(frozen=True)
 class AppendInput:
-    event: PluginEvent
+    """`details` are raw: append redacts them; callers never pre-redact."""
+
+    plugin_id: PluginId
+    event: str
+    details: Mapping[str, JsonValue]
 
 
-@dataclass(frozen=True, repr=False)
+@dataclass(frozen=True)
 class ReadInput:
-    plugin_id: PluginId | None = None
-    limit: int = 200
+    """The newest `limit` events, oldest first, optionally of one plugin.
+
+    `limit <= 0` reads nothing, as in the original journal.
+    """
+
+    plugin_id: PluginId | None
+    limit: int
 
 
-type Input = AppendInput | ReadInput
-
-
-@dataclass(frozen=True, repr=False)
+@dataclass(frozen=True)
 class Output:
     events: tuple[PluginEvent, ...]

@@ -1,7 +1,5 @@
 from .contracts import (
     AlignmentImpulseLookup,
-    CharacterCallHook,
-    CharacterOutputHook,
     Input,
     ModelCall,
     Output,
@@ -18,8 +16,6 @@ async def run(
     call: ModelCall,
     prepare_perspective: PreparePerspective | None = None,
     alignment_impulse: AlignmentImpulseLookup | None = None,
-    character_call_hook: CharacterCallHook | None = None,
-    character_output_hook: CharacterOutputHook | None = None,
     on_whisper_guard: WhisperGuardSink | None = None,
     on_speech_drop: SpeechDropSink | None = None,
 ) -> Output:
@@ -29,8 +25,6 @@ async def run(
         call=call,
         prepare_perspective=prepare_perspective,
         alignment_impulse=alignment_impulse,
-        character_call_hook=character_call_hook,
-        character_output_hook=character_output_hook,
         on_whisper_guard=on_whisper_guard,
     )
     await pipe.resolve_intents(

@@ -1,7 +1,8 @@
 from collections.abc import Callable
 from typing import Literal, Self
 
-from backend_logic.presentation.contracts import OutputContext, OutputFilter, OutputTexts
+from backend_logic.sessions.presentation.present import run as presenting
+from backend_logic.sessions.presentation.present.contracts import Input as PresentInput
 from backend_logic.sessions.reader.contracts import ReaderHistory
 from backend_logic.sessions.reader.project.contracts import Input as ProjectionInput
 from backend_logic.sessions.reader.project.history import run as history
@@ -14,49 +15,13 @@ from backend_logic.sessions.turn.execute.contracts import (
     TurnBeat,
     TurnResult,
 )
+from backend_logic.storage.files import FileStore
 from backend_logic.world.characters.contracts import ActorId
 from backend_logic.world.characters.identity.text import run as projecting
 from backend_logic.world.characters.identity.text.contracts import Input as TextInput
 
 from .container import Container, ReceiptKey
 from .contracts import CanonicalBeat, Input
-
-
-def _beat_paths(prefix: str, beat: TurnBeat) -> list[tuple[str, str]]:
-    """Ref engine_io.OutputProjection.beat: narration, then present response strings."""
-    paths = [(f"{prefix}narration", beat.narration)]
-    for index, entry in enumerate(beat.character_responses):
-        for name, value in (
-            ("speech", entry.speech),
-            ("thought", entry.thought),
-            ("action_intent", entry.action_intent),
-        ):
-            if value is not None:
-                paths.append((f"{prefix}character_responses/{index}/{name}", value))
-    return paths
-
-
-def _filtered_beat(prefix: str, beat: TurnBeat, texts: dict[str, str]) -> TurnBeat:
-    def text(key: str, value: str | None) -> str | None:
-        return texts.get(f"{prefix}{key}", value) if value is not None else None
-
-    return TurnBeat(
-        narration=texts[f"{prefix}narration"],
-        character_responses=[
-            ReaderCharacterResponse(
-                character_id=entry.character_id,
-                speaker=entry.speaker,
-                speech=text(f"character_responses/{index}/speech", entry.speech),
-                thought=text(f"character_responses/{index}/thought", entry.thought),
-                action_intent=text(
-                    f"character_responses/{index}/action_intent", entry.action_intent
-                ),
-            )
-            for index, entry in enumerate(beat.character_responses)
-        ],
-        next_speakers=list(beat.next_speakers),
-        turn_number=beat.turn_number,
-    )
 
 
 class Pipe:
@@ -162,7 +127,7 @@ class Pipe:
         # Ref _EMPTY_BEAT: no accepted beat still yields a coherent, honest answer.
         last = beats[-1] if beats else TurnBeat("", [], [], 0)
         effective = initial.effective_input
-        self.container.output = TurnResult(
+        self.container.projected = TurnResult(
             narration=last.narration,
             character_responses=last.character_responses,
             next_speakers=last.next_speakers,
@@ -185,64 +150,25 @@ class Pipe:
         )
         return self
 
-    async def present(
-        self, *, output_filter: OutputFilter, new_operation_id: Callable[[], str]
-    ) -> Self:
-        """engine.output AFTER the viewer projection, over the source OutputProjection
-        paths: the top-level beat, `beats/{i}/...`, then `effective_input/{field}`."""
-        initial, projected = self.container.input, self.container.output
+    async def present(self, *, store: FileStore, new_operation_id: Callable[[], str]) -> Self:
+        """Retain the projection, then run the presentation seam on it (Source
+        `_present_output(game, "turn", result, retain=True)`).
+
+        The turn is already published: a failure here is the output BoundaryError for
+        "turn" with `committed=True` and, once retained, the operation id that
+        `presentation.retry` serves; nothing is regenerated or replayed.
+        """
+        initial, projected = self.container.input, self.container.projected
         if initial is None or projected is None:
             raise RuntimeError("Turn presentation requires the projection")
-        top = TurnBeat(
-            projected.narration,
-            projected.character_responses,
-            projected.next_speakers,
-            projected.turn_number,
+        presented = await presenting.run(
+            PresentInput(initial.state, "turn", projected, retain=True),
+            store=store,
+            new_operation_id=new_operation_id,
         )
-        pairs = _beat_paths("", top)
-        for index, beat in enumerate(projected.beats):
-            pairs.extend(_beat_paths(f"beats/{index}/", beat))
-        effective = projected.effective_input
-        if effective is not None:
-            pairs.extend(
-                [
-                    ("effective_input/speech", effective.speech),
-                    ("effective_input/thought", effective.thought),
-                    ("effective_input/action", effective.action),
-                ]
-            )
-        texts = dict(pairs)
-        state = initial.state
-        draft = OutputTexts("turn", state.control.controlled_character_id, texts)
-        filtered = await output_filter.filter(
-            draft,
-            context=OutputContext(state, max(1, projected.turn_number), new_operation_id()),
-        )
-        draft.validate_transform(filtered)
-        out = filtered.texts
-        last = _filtered_beat("", top, out)
-        self.container.output = TurnResult(
-            narration=last.narration,
-            character_responses=last.character_responses,
-            next_speakers=last.next_speakers,
-            turn_number=last.turn_number,
-            beats=[
-                _filtered_beat(f"beats/{index}/", beat, out)
-                for index, beat in enumerate(projected.beats)
-            ],
-            burst_stop_reason=projected.burst_stop_reason,
-            effective_input=(
-                None
-                if effective is None
-                else EffectiveInputView(
-                    out["effective_input/speech"],
-                    out["effective_input/thought"],
-                    out["effective_input/action"],
-                )
-            ),
-            automatic_compaction=projected.automatic_compaction,
-            transformed_fields=projected.transformed_fields,
-        )
+        if not isinstance(presented, TurnResult):
+            raise RuntimeError("Presentation output did not return TurnResult")
+        self.container.output = presented
         return self
 
     def materialize(self) -> TurnResult:

@@ -1,1 +1,1 @@
-"""Deterministic DAG plugin ordering with semver constraints and Experience order."""
+"""Deterministic plugin plan order: requirements, soft order hints, Experience order, id."""

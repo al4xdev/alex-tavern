@@ -1,1 +1,1 @@
-"""State-read presentation selects ONLY history content, as engine_io.py125–126."""
+"""The viewer-projected reader state as presented (the former `engine.output` "state")."""

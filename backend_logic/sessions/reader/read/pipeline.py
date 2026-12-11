@@ -1,7 +1,6 @@
-from collections.abc import Callable
 from typing import Self
 
-from backend_logic.presentation.contracts import OutputContext, OutputFilter
+from backend_logic.conversation.contracts import BoundaryError
 from backend_logic.storage.files import FileStore
 
 from ...errors import SessionNotFoundError
@@ -42,20 +41,14 @@ class Pipe:
         )
         return self
 
-    async def present(
-        self, *, output_filter: OutputFilter, new_operation_id: Callable[[], str]
-    ) -> Self:
-        if self.container.state is None or self.container.projected is None:
-            raise RuntimeError("Reader presentation requires loaded and projected state")
-        self.container.output = await presenting.run(
-            self.container.projected,
-            output_filter=output_filter,
-            context=OutputContext(
-                self.container.state,
-                max(1, self.container.state.history.current_turn_number),
-                new_operation_id(),
-            ),
-        )
+    async def present(self) -> Self:
+        if self.container.projected is None:
+            raise RuntimeError("Reader presentation requires projected state")
+        try:
+            self.container.output = await presenting.run(self.container.projected)
+        except Exception as error:
+            # Source state reads are not retained operations; cancellation is not Exception.
+            raise BoundaryError("output", "state", operation_id=None, committed=False) from error
         return self
 
     def materialize(self) -> ReaderState:

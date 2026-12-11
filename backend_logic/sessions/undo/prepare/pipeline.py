@@ -78,7 +78,7 @@ class Pipe:
     def restore_domain(self) -> Self:
         """Restore owned.before into the detached candidate; no revision, hooks or I/O.
 
-        Source runner3225–3249: deep-copy scene, plugins, perspectives, dispositions,
+        Source runner3225–3249: deep-copy scene, perspectives, dispositions,
         durable/front state, presence edits, direction; restore tick/drive counter.
         Only existing characters get outfit/physical_description and current mood;
         preserve later body.name and all other mind fields, identities and control.
@@ -101,7 +101,6 @@ class Pipe:
         for actor, mood in before.moods.items():
             if actor in candidate.characters:
                 candidate.characters[actor].mind.current_mood = mood
-        candidate.plugin_state = deepcopy(before.plugins)
         candidate.character_perspectives = deepcopy(before.perspectives)
         candidate.dispositions = deepcopy(before.dispositions)
         candidate.durable_state = deepcopy(before.durable_state)

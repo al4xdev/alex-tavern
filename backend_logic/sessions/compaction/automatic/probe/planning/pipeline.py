@@ -81,7 +81,6 @@ class Pipe:
                     self.container.front,
                 ),
                 state.direction,
-                (),
             )
         )
         return self

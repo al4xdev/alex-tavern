@@ -8,7 +8,7 @@ from typing import Literal
 
 import pytest
 from physical_capture_fakes import PhysicalCase, baseline, observed_physical, physical_state
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.bodies.capture.contracts import CapturedBody
 from backend_logic.roles.director.bodies.capture.pipeline import Pipe as BodyPipe
@@ -165,9 +165,7 @@ async def test_actual_runs_connect_private_draft_and_physical_children(
     async with lock:
         prepared = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(case)))),
-            input_filter=PassThrough(locks, input_trace),
             observer=Observer(locks, input_trace),
-            new_operation_id=lambda: "synthetic-physical-rehearsal",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -235,6 +233,6 @@ async def test_actual_runs_connect_private_draft_and_physical_children(
             0 if failure == "planning" else 2 if failure in ("none", "bodies") else 1
         )
         assert len(reference_returns) == expected_references
-        assert input_trace == ["submitted", "filter", "effective"]
+        assert input_trace == ["submitted", "effective"]
         assert locks.session(state.session_id) is lock and lock.locked()
     assert locks.session(state.session_id) is lock and not lock.locked()

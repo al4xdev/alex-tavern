@@ -1,4 +1,4 @@
-"""Finite schema35 projection fixtures, not a second projector.
+"""Finite schema36 projection fixtures, not a second projector.
 
 docs/design/session-schema.md: text rows inherit their enclosing input's number;
 anchors and empty-input markers never enter the reader projection.

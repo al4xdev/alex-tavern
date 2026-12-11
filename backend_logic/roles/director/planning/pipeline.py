@@ -51,9 +51,7 @@ class Pipe:
     def compose(self) -> Self:
         if self.container.input is None or self.container.decision_lines is None:
             raise RuntimeError("Planning composition requires projected decisions")
-        self.container.director_lines = (
-            self.container.input.extra_context + self.container.decision_lines
-        )
+        self.container.director_lines = self.container.decision_lines
         return self
 
     def materialize(self) -> PlanningContext:

@@ -2,7 +2,7 @@ from backend_logic.roles.historian.summary.contracts import ModelCall
 
 from ..assemble.contracts import HistoryEncoder
 from ..progress.emitter import Emitter
-from .contracts import BeforeCommit, Input, Output
+from .contracts import Input, Output
 from .pipeline import Pipe
 
 
@@ -10,7 +10,6 @@ async def run(
     initial: Input,
     *,
     call: ModelCall,
-    before_commit: BeforeCommit,
     encode: HistoryEncoder,
     emitter: Emitter,
 ) -> Output:
@@ -26,11 +25,9 @@ async def run(
     pipe.announce()
     try:
         await pipe.summarize(call)
-        pipe.draft()
-        await pipe.before_commit(before_commit)
         # fmt: off
         return (
-            pipe
+            pipe.draft()
                 .assemble(encode)
                     .materialize()
         )

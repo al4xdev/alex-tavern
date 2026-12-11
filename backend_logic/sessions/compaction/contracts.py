@@ -1,9 +1,8 @@
-"""Prepared canonical subset; status/progress/hooks/publication have separate owners."""
+"""Prepared canonical subset; status/progress/publication have separate owners."""
 
 from dataclasses import dataclass
 from typing import Protocol
 
-from ..state.extensions import PluginDocuments
 from ..state.history import CompactionEntry, InputHistory
 from .checkpoint.contracts import Checkpoint
 
@@ -13,13 +12,12 @@ class CompactedState:
     """Candidate effects only; cannot replace scene/control/clock or arbitrary session fields.
 
     This is not a successful compaction receipt. No state/checkpoint is published.
-    The preparation owner must still produce plugin deltas and progress/status;
-    callers must validate binding/checksums before adopting this subset.
+    The preparation owner must still produce progress/status; callers must validate
+    binding/checksums before adopting this subset.
     """
 
     history: InputHistory
     story_summary: str
-    plugin_state: PluginDocuments
     entry: CompactionEntry
     checkpoint: Checkpoint
 

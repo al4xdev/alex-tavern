@@ -4,7 +4,7 @@ from copy import deepcopy
 from typing import Literal
 
 import pytest
-from probe_planning_fakes import Observer, PassThrough, make_state, submission
+from probe_planning_fakes import Observer, make_state, submission
 from test_director_capture_source_s5_observations import Case, observed_context, source_input_slice
 from test_director_planning_source_s5_observations import (
     observed_direction_lines,
@@ -49,9 +49,7 @@ async def test_actual_draft_return_flows_under_same_lock_to_role(
         checked = checking.run(submission(case))
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-probe-operation",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -96,7 +94,6 @@ async def test_actual_draft_return_flows_under_same_lock_to_role(
             assert candidate.capture.game_revision == draft.state.revision
             assert candidate.capture.front_id == expected_front
             assert candidate.direction is draft.state.direction
-            assert candidate.extra_context == ()
             assert lock.locked()
             stages.append("planning")
             if failure == "planning":
@@ -127,6 +124,6 @@ async def test_actual_draft_return_flows_under_same_lock_to_role(
         assert state == canonical_before
         assert prepared == prepared_before
         assert draft == draft_before
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
     assert locks.session(state.session_id) is lock
     assert not lock.locked()

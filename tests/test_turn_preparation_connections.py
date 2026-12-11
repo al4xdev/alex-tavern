@@ -2,14 +2,14 @@
 
 import asyncio
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
 import pytest
 from session_state_fakes import case, install_decoder
 from test_input_history_connections import install_history_encoder
-from test_turn_input_connections import Filter, Observer
+from test_turn_input_connections import Observer, Transform
 from turn_publication_fakes import publication_case
 
 from backend_logic.conversation.contracts import BoundaryError
@@ -29,7 +29,6 @@ from backend_logic.sessions.turn.draft import run as drafting
 from backend_logic.sessions.turn.draft.contracts import Input as DraftInput
 from backend_logic.sessions.turn.input.check import run as checking
 from backend_logic.sessions.turn.input.contracts import (
-    InputContext,
     InputTexts,
     ResolvedInput,
     Routing,
@@ -44,18 +43,6 @@ from backend_logic.storage.files import FileStore
 from backend_logic.storage.locks import LockRegistry
 from backend_logic.world.characters.contracts import ActorId
 from backend_logic.world.scene.audience.contracts import Audience
-
-
-@dataclass
-class StatefulFilter(Filter):
-    corrupt_envelope: bool = False
-
-    async def filter(self, initial: InputTexts, *, context: InputContext) -> InputTexts:
-        result = await super().filter(initial, context=context)
-        context.state.plugin_state.by_plugin["fixture"] = {"note": "translation cache"}
-        if self.corrupt_envelope:
-            context.state.revision += 1
-        return result
 
 
 def install_leaves(
@@ -102,16 +89,14 @@ async def test_load_prepare_probe_and_draft_share_one_caller_lock_and_precompact
     install_decoder(monkeypatch, (fixture,), locks, asyncio.Event())
     sequence: list[str] = []
     observer = Observer(sequence)
-    transform = StatefulFilter(sequence, locks)
+    transform = Transform(sequence, locks, "frame").install(monkeypatch)
     submission = Submission(InputTexts("hello", "secret", " ", "wind"), None, False, None, None)
     checked = checking.run(submission)
     before = deepcopy(fixture.state)
-    before.plugin_state.by_plugin["fixture"] = {"note": "translation cache"}
     anchor = deepcopy(before.history.inputs[0].before)
     anchor.narrative_tick = 1
     anchor.turns_since_injected_event = 1
     anchor.perspectives = deepcopy(before.character_perspectives)
-    anchor.plugins = deepcopy(before.plugin_state)
     move = ResolvedInput(
         InputTexts("HELLO", "secret", " ", "WIND"),
         Routing(None, False, None),
@@ -131,9 +116,7 @@ async def test_load_prepare_probe_and_draft_share_one_caller_lock_and_precompact
         assert loaded.state is not None
         frame = await preparing.run(
             Input(loaded.state, checked),
-            input_filter=transform,
             observer=observer,
-            new_operation_id=lambda: "frame-op",
         )
         assert frame == PreparedInput(before, 7, 2, anchor, move, records)
         assert loaded.state == fixture.state
@@ -149,46 +132,34 @@ async def test_load_prepare_probe_and_draft_share_one_caller_lock_and_precompact
         assert actual.anchor.scene.location == "Harbor"
         assert actual.state.history.inputs[-1].before.scene.location == "Harbor"
         assert frame.before == before and frame.anchor == anchor
-    assert sequence == ["raw", "filter", "effective"] + (
+    assert sequence == ["raw", "transform", "effective"] + (
         ["anchor", "scope", "records"] if finite_leaves else []
     )
     assert observer.raw[0].turn_number == observer.effective_entries[0].turn_number == 2
-    assert transform.contexts[0].state is not loaded.state
+    assert transform.calls == [submission.texts]
     assert store.read_json("sessions/frame/state.json") == fixture.document
 
 
-@pytest.mark.parametrize("failure", ["throw", "cancel", "envelope"])
+@pytest.mark.parametrize("failure", ["throw", "cancel", "erase"])
 async def test_failed_preparation_preserves_loaded_state_and_surviving_audit(
-    failure: Literal["throw", "cancel", "envelope"],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Literal["throw", "cancel", "erase"],
 ) -> None:
     state = case("failure", 9, "private").state
     unchanged = deepcopy(state)
     sequence: list[str] = []
     locks = LockRegistry()
-    transform = StatefulFilter(
-        sequence,
-        locks,
-        mode="normal" if failure == "envelope" else failure,
-        corrupt_envelope=failure == "envelope",
-    )
+    Transform(sequence, locks, "failure", failure).install(monkeypatch)
     observer = Observer(sequence)
-    checked = checking.run(Submission(InputTexts("hello", "", "", ""), None, False, None, None))
+    checked = checking.run(Submission(InputTexts("hello", "", "", "x"), None, False, None, None))
     async with locks.session("failure"):
-        with pytest.raises(
-            asyncio.CancelledError
-            if failure == "cancel"
-            else ValueError
-            if failure == "envelope"
-            else BoundaryError
-        ):
+        with pytest.raises(asyncio.CancelledError if failure == "cancel" else BoundaryError):
             await preparing.run(
                 Input(state, checked),
-                input_filter=transform,
                 observer=observer,
-                new_operation_id=lambda: "failure-op",
             )
     assert state == unchanged and len(observer.raw) == 1
-    assert len(observer.effective_entries) == (1 if failure == "envelope" else 0)
+    assert observer.effective_entries == []
 
 
 @pytest.mark.parametrize("recordless", [False, True])
@@ -222,7 +193,6 @@ def test_probe_and_compacted_draft_preserve_frame_before_image_and_step(
     compacted = CompactedState(
         InputHistory(1, deepcopy(sample.initial.candidate.history.inputs[:1])),
         sample.initial.candidate.story_summary,
-        deepcopy(before.plugin_state),
         sample.initial.candidate.compaction_stack[-1],
         checkpoint,
     )

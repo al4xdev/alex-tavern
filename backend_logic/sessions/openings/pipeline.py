@@ -1,7 +1,6 @@
 from collections.abc import Callable
 from typing import Self
 
-from backend_logic.presentation.contracts import OutputFilter
 from backend_logic.roles.director.openings import run as generating
 from backend_logic.roles.director.openings.contracts import Input as OpeningInput
 from backend_logic.roles.director.openings.contracts import ModelCall
@@ -61,13 +60,7 @@ class Pipe:
         self.container.stage = "generated"
         return self
 
-    async def present(
-        self,
-        *,
-        store: FileStore,
-        output_filter: OutputFilter,
-        new_operation_id: Callable[[], str],
-    ) -> Self:
+    async def present(self, *, store: FileStore, new_operation_id: Callable[[], str]) -> Self:
         self._require("generated")
         state, suggestions = self.container.state, self.container.suggestions
         if state is None or suggestions is None:
@@ -80,7 +73,6 @@ class Pipe:
                 retain=True,
             ),
             store=store,
-            output_filter=output_filter,
             new_operation_id=new_operation_id,
         )
         if not isinstance(presented, OpeningSuggestionsPayload):

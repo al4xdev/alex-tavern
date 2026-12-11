@@ -8,8 +8,6 @@ from ...checkpoint.contracts import Checkpoint
 from ...checkpoint.schema import CHECKPOINT_SCHEMA_VERSION
 from ...contracts import CompactedState
 from ..contracts import Compacted
-from ..plugin_delta.contracts import Input as DeltaInput
-from ..plugin_delta.run import run as compute_delta
 from .container import Container
 from .contracts import Assembled, Hashes, HistoryEncoder, Input
 
@@ -69,22 +67,11 @@ class Pipe:
         self.container.stage = "confirmed"
         return self
 
-    def diff_plugins(self) -> Self:
-        """Require confirmed; the reversible plugin-document difference of before and draft."""
+    def hash_states(self, encode: HistoryEncoder) -> Self:
+        """Require confirmed; checksums of both sides, history over the canonical wire."""
         initial = self.container.input
         if self.container.stage != "confirmed" or initial is None:
-            raise RuntimeError("Plugin difference requires a confirmed draft")
-        self.container.deltas = compute_delta(
-            DeltaInput(initial.before.plugins, initial.draft.plugins)
-        )
-        self.container.stage = "diffed"
-        return self
-
-    def hash_states(self, encode: HistoryEncoder) -> Self:
-        """Require diffed; checksums of both sides, history over the canonical wire."""
-        initial = self.container.input
-        if self.container.stage != "diffed" or initial is None:
-            raise RuntimeError("Compaction checksums require a plugin difference")
+            raise RuntimeError("Compaction checksums require a confirmed draft")
         self.container.hashes = Hashes(
             hashlib.sha256(encode(initial.before.history).canonical_json).hexdigest(),
             _summary_digest(initial.before.story_summary),
@@ -97,8 +84,8 @@ class Pipe:
     def bind(self) -> Self:
         """Require hashed; the checkpoint keeps the whole prior history, detached by copy."""
         initial = self.container.input
-        hashes, deltas = self.container.hashes, self.container.deltas
-        if self.container.stage != "hashed" or initial is None or hashes is None or deltas is None:
+        hashes = self.container.hashes
+        if self.container.stage != "hashed" or initial is None or hashes is None:
             raise RuntimeError("Compaction binding requires checksums")
         binding, partition = initial.binding, initial.partition
         checkpoint = Checkpoint(
@@ -116,7 +103,6 @@ class Pipe:
             hashes.before_story_summary,
             hashes.after_history,
             hashes.after_story_summary,
-            deltas,
         )
         entry = CompactionEntry(
             binding.checkpoint_id,
@@ -134,7 +120,6 @@ class Pipe:
             CompactedState(
                 deepcopy(initial.draft.history),
                 initial.draft.story_summary,
-                deepcopy(initial.draft.plugins),
                 entry,
                 checkpoint,
             ),

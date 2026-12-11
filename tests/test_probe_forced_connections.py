@@ -7,7 +7,7 @@ from typing import Literal, Self
 import pytest
 from local_capture_fakes import LocalCase, local_state, observed_owner, physical_case
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.references.capture import run as capturing
 from backend_logic.roles.director.references.capture.contracts import Input as ReferenceInput
@@ -111,9 +111,7 @@ async def test_single_draft_and_actual_preparation(
     async with lock:
         initial = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(physical_case(case))))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s10-rehearsal",
         )
         draft = drafting.run(DraftInput(initial, None))
         draft_before = deepcopy(draft)
@@ -141,7 +139,7 @@ async def test_single_draft_and_actual_preparation(
         assert calls == (["prepare"] if failure == "prepare" else ["prepare", "resolve"])
         assert prepared == snapshots
         assert state == before and draft == draft_before and lock.locked()
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
     assert not lock.locked()
 
 

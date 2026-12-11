@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 from local_capture_fakes import local_state
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.prompts.user.scene import run as rendering
 from backend_logic.roles.director.prompts.user.scene.contracts import Input, UserScene
@@ -36,9 +36,7 @@ async def test_actual_admission_rejection_never_reaches_scene(
     async with lock:
         initial = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline("populated-control")))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s13-rejection",
         )
         draft = drafting.run(DraftInput(initial, None))
         next(iter(draft.state.characters.values())).mind.name = "Narrator"
@@ -47,5 +45,5 @@ async def test_actual_admission_rejection_never_reaches_scene(
             probing.run(draft)
         assert calls == [] and state == before and draft == invalid_before
         assert lock.locked()
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
     assert not lock.locked()

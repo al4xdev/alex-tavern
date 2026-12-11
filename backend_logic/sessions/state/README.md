@@ -7,10 +7,10 @@ This corresponds to the private `Runner.get_state` boundary (`src/runner.py:3148
 ## Actual status
 
 - Canonical state declarations now distinguish complete characters/scene, subjective ledgers, dispositions, Director direction, fronts/decisions/events/physical receipts, history and undo snapshots from incomplete catalog authoring values.
-- The schema35 codec is real: `wire/` holds one module per record family (`characters`, `scene`, `perspective`, `direction`, `physical`, `fronts`, `history`, `state`), all reading through the strict `storage/wire.py` (exact keys, exact JSON types, closed vocabularies, no coercion, errors without values). `decode`, `encode` and `history_encode` call it; `compaction/checkpoint/wire.py` reuses the history codec. Round trips are pinned against the finite schema35 documents.
+- The schema36 codec is real: `wire/` holds one module per record family (`characters`, `scene`, `perspective`, `direction`, `physical`, `fronts`, `history`, `state`), all reading through the strict `storage/wire.py` (exact keys, exact JSON types, closed vocabularies, no coercion, errors without values). `decode`, `encode` and `history_encode` call it; `compaction/checkpoint/wire.py` reuses the history codec. Round trips are pinned against the finite schema36 documents.
 - `decode` then runs `admit/` (Source `validate_game_fronts` plus the load-path registry checks): `world/physical/admit` for the current world and every input snapshot (identities, scene binding, provenance, unique keys, uniform actor coverage), scene physical authority, direction legality, front presence/physical evidence/graph, presence-edit front snapshots, and automatic checkpoint binding ownership. Messages name the rule, never authored ids/keys (the Source embedded them). The S21 observer is the pending Source oracle for messages and order (`tests/test_session_admission.py`).
 - `tests/test_session_state_connections.py` rehearses actual read and decode runs; some tests still install a finite decoder substitute to control lock timing. Real temporary files and `LockRegistry` remain active. Incompatible versions fail before decoding.
-- `encode/run.py` writes the FileStore text (indent 2, trailing newline). `sessions/publish` (used by the turn and manual compaction) writes checkpoint then state with the real codecs; `tests/test_compaction_manual_real_codec.py` publishes and reads back with no substitute. The whole-turn parent is still missing. Schema35/checkpoint5 is deliberately selected in docs/design/session-schema.md; no migration is provided.
+- `encode/run.py` writes the FileStore text (indent 2, trailing newline). `sessions/publish` (used by the turn and manual compaction) writes checkpoint then state with the real codecs; `tests/test_compaction_manual_real_codec.py` publishes and reads back with no substitute. The whole-turn parent is still missing. Schema36/checkpoint6 is deliberately selected in docs/design/session-schema.md; no migration is provided.
 
 ## Source-shape correspondence
 
@@ -23,8 +23,8 @@ Schema33 introduced grouped history;34 fixes historical authorship. Remaining so
 | player.controlled_character_id | control.controlled_character_id; program-only |
 | roteiro and its acts | direction and typed Act records; Director-only |
 | watcher_quiet_turns, watcher_last_intervention_tick, watcher_silence_spent | watcher record |
-| plugin_state | PluginDocuments.by_plugin; opaque external plugin namespaces only |
-| scene/body/mood/plugin/perspective/disposition/narrative_tick/roteiro/durable_state/front_state/presence_edit_stack/drive-counter snapshots | InputRecord.before: one UndoSnapshot, now also capturing watcher |
+| plugin_state | removed in schema36; extensions keep their own storage (docs/design/plugins2.md) |
+| scene/body/mood/perspective/disposition/narrative_tick/roteiro/durable_state/front_state/presence_edit_stack/drive-counter snapshots | InputRecord.before: one UndoSnapshot, now also capturing watcher |
 | flat records sharing turn_number/snapshots/checkpoint | InputHistory(compacted_through, inputs), each InputRecord owning zero or more text-only HistoryRecords |
 | history Player speaker resolved via current control | historical ActorId captured at production; no Player history marker/fallback |
 | remaining SessionState fields | named fields retained explicitly; created_at stays lexical text |
@@ -33,8 +33,8 @@ The codec maps these groups and all nested fields explicitly, never filling omis
 
 ## Constraints and unresolved semantics
 
-- `ActorId` and `SessionId` distinguish routing identities, not display labels. Neither proves validity or privacy. History allows ActorId/Narrator, NOT Player; scene/presence retain their separate program-only Player sentinel. No model input or selected presentation payload may receive raw canonical state. Trusted in-process hook context is separate from that payload and is not a sandbox or a model input.
-- Core records are not JSON bags. Arbitrary JSON remains only at filesystem ingestion and the explicitly opaque external plugin namespace boundary. A plugin must decode its own document to concrete records before domain work; the wrapper is not authorization.
+- `ActorId` and `SessionId` distinguish routing identities, not display labels. Neither proves validity or privacy. History allows ActorId/Narrator, NOT Player; scene/presence retain their separate program-only Player sentinel. No model input or selected presentation payload may receive raw canonical state.
+- Core records are not JSON bags. Arbitrary JSON remains only at filesystem ingestion.
 - Dataclasses and closed vocabularies do not prove admission; `admit/` covers the Source load path. Audience admission and turn-time front admission belong to their operations. No source-malformed-input equivalence is claimed beyond the S20/S21 observations.
 - `decode.confirm_identity` rejects a document whose session identity disagrees with its requested path. This is an explicit confinement invariant: the original `load_game` did not make that comparison. Do not describe the rejection as literal source-error parity or rename the document silently.
 - `FileStore.read_json` raises on a missing file; the read composition maps precisely `FileNotFoundError` to source absence. It does not catch corrupt JSON, unsafe paths or arbitrary I/O errors as absence. Existing storage confinement/strict-JSON differences remain documented constraints.

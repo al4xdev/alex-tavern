@@ -1,1 +1,1 @@
-"""Sanitized append-only plugin lifecycle and failure journal."""
+"""Append-only, redacted plugin journal (`plugins/events.jsonl`): append and read."""

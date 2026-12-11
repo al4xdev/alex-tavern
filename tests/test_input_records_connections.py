@@ -13,7 +13,7 @@ from typing import Literal
 
 import pytest
 from session_state_fakes import case
-from test_turn_input_connections import Filter, Observer
+from test_turn_input_connections import Observer, Transform
 
 from backend_logic.sessions.state.contracts import SessionState
 from backend_logic.sessions.state.history import HistoryRecord
@@ -232,6 +232,7 @@ def test_audience_lists_are_independent_across_rows_runs_and_canonical_state() -
 @pytest.mark.parametrize("zones", [False, True])
 async def test_real_check_resolve_to_records_preserves_filtered_text_and_routing(
     zones: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = scene_state()
     if not zones:
@@ -247,12 +248,11 @@ async def test_real_check_resolve_to_records_preserves_filtered_text_and_routing
     sequence: list[str] = []
     locks = LockRegistry()
     observer = Observer(sequence)
+    Transform(sequence, locks, state.session_id).install(monkeypatch)
     async with locks.session(state.session_id):
         move = await resolving.run(
             ResolveInput(state, 2, checking.run(submission)),
-            input_filter=Filter(sequence, locks),
             observer=observer,
-            new_operation_id=lambda: "record-op",
         )
         rows = recording.run(Input(state, move))
     expected = (
@@ -267,7 +267,7 @@ async def test_real_check_resolve_to_records_preserves_filtered_text_and_routing
     ]
     assert move.effective_force_speaker == "Narrator"
     assert move.texts.event == "WIND" and move.transformed_fields == ("speech",)
-    assert sequence == ["raw", "filter", "effective"]
+    assert sequence == ["raw", "transform", "effective"]
     assert observer.effective_entries[0].texts == move.texts
     assert state == unchanged
 

@@ -1,25 +1,13 @@
 from dataclasses import dataclass
-from typing import Protocol
 
 from backend_logic.roles.director.references.capture.contracts import References
 from backend_logic.runtime.config.application.contracts import RecentTurnCount
 from backend_logic.runtime.config.providers.contracts import TokenCount
 from backend_logic.sessions.state.contracts import SessionId
 
-from ..assemble.contracts import Assembled, Before, Binding, Draft
+from ..assemble.contracts import Assembled, Before, Binding
 from ..contracts import Report
 from ..retention.contracts import Pressure
-
-
-class BeforeCommit(Protocol):
-    """The `compaction.before_commit` step (Source `filter_strict`, runner.py 3470-3477).
-
-    Receives a detached draft and returns the draft to publish. Plugin ordering, isolation
-    and the disable-on-failure policy (segment18 case 9) belong to the plugin runtime, not here;
-    any exception propagates and fails the preparation.
-    """
-
-    async def __call__(self, draft: Draft) -> Draft: ...
 
 
 @dataclass(frozen=True, repr=False)

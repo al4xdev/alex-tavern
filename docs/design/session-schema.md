@@ -1,8 +1,34 @@
 # Session schema decisions and history
 
-## 35 / checkpoint 5: viewer identity projection (round30, CURRENT)
+## 36 / checkpoint 6: plugin state leaves the core (Plugins 2, CURRENT)
 
-`SESSION_SCHEMA_VERSION=35`; `CHECKPOINT_SCHEMA_VERSION=5`. Reject34/4 and all older
+`SESSION_SCHEMA_VERSION=36`; `CHECKPOINT_SCHEMA_VERSION=6`. Reject 35/5 and every other
+version, no migration, default or compatibility reader: a 35 document is refused by its
+version before any field is decoded. Decided by the Plugins 2 redesign
+(`docs/design/plugins2.md` section 4): the core carries nothing that exists only for
+plugins, and plugin-owned persistence lives under the plugin's own storage namespace.
+
+Removed persisted members (every producer and consumer removed together):
+
+- session document: top-level `plugin_state` (the plugin-id to JSON-document map). A
+  schema36 document carrying it is refused as an unknown field, not ignored.
+- history `inputs[].before` (UndoSnapshot): `plugins`. `before` is now exactly `scene`,
+  `turns_since_injected_event`, `bodies`, `moods`, `perspectives`, `dispositions`,
+  `narrative_tick`, `direction`, `durable_state`, `front_state`, `presence_edits`,
+  `watcher`. Undo therefore restores no plugin documents.
+- checkpoint: `plugin_state_delta`. Restoring the newest compaction has no plugin-state
+  inversion and no conflict resolvers; the restore response keeps its
+  `plugin_conflicts: []` member constant (wire unchanged) and the former plugin-conflict
+  409 no longer exists.
+
+Because `before` is part of the hashed history payload, checkpoint `before_history_hash`
+and `after_history_hash` of the same logical history differ from their schema35 values
+(the synthetic fixture pin in `tests/test_input_history_connections.py` was re-captured).
+Hash rules are unchanged. All other semantics of 35/5 below remain current.
+
+## 35 / checkpoint 5: viewer identity projection (round30, superseded)
+
+At round30, `SESSION_SCHEMA_VERSION=35`; `CHECKPOINT_SCHEMA_VERSION=5`. Reject34/4 and all older
 or future versions, no migration/default/compatibility. Wire keys remain unchanged;
 the bump is for visibility interpretation of retained identity/text data, including
 checkpoint snapshots, not a new field. Grouping and historical authorship below remain.
@@ -84,7 +110,7 @@ Root session keys and all non-history wire conventions remain as already declare
 - `inputs`: ordered array of input objects with `turn_number`, `before`, `automatic_compaction_checkpoint_id`, `records`.
 - Numbers are contiguous from compacted_through+1. Current input number is the last input number, or compacted_through when the suffix is empty; next input is current+1. No separate current-turn counter is persisted.
 - `records` is an array of text objects with `speaker`, `content`, `content_type`, `input_transformed`, `audience`, `audience_origin`. No repeated turn, snapshot or checkpoint fields per text. An accepted recordless resolution has an actual input object with `records=[]`, not a fake public/history row.
-- `before` has exactly UndoSnapshot's concrete field names: `scene`, `turns_since_injected_event`, `bodies`, `moods`, `plugins`, `perspectives`, `dispositions`, `narrative_tick`, `direction`, `durable_state`, `front_state`, `presence_edits`, `watcher`. Nested values retain the already-defined source wire conventions; plugins is the plugin-id→JSON-document map, not the internal by_plugin wrapper. watcher is `{quiet_turns,last_intervention_tick,silence_spent}`.
+- `before` has exactly UndoSnapshot's concrete field names: `scene`, `turns_since_injected_event`, `bodies`, `moods`, `perspectives`, `dispositions`, `narrative_tick`, `direction`, `durable_state`, `front_state`, `presence_edits`, `watcher` (schema36 removed `plugins`, the former plugin-id→JSON-document map). Nested values retain the already-defined source wire conventions. watcher is `{quiet_turns,last_intervention_tick,silence_spent}`.
 
 Checkpoint3 retains the checkpoint2 field names but before_history is the SAME history object above. before/after history hashes cover the canonical JSON of that WHOLE object, including compacted_through and input anchors. Hash persisted wire, never asdict of core records. Source canonical hashing uses sorted keys, compact separators and Unicode UTF-8. before_story_summary hashes remain independent. Checkpoint metadata/stack reference semantics remain distinct from payload hash admission.
 
@@ -96,7 +122,7 @@ Compaction evicts whole input groups, advancing compacted_through to cutoff-1 an
 
 WatcherState is now also captured in UndoSnapshot. Source runner3951–4000 mutates it during input processing but runner3225–3249 does not restore it. Restoring this input-owned state is an explicit whole-input-undo correction, not claimed source equality. Later body.name identity edits remain preserved while outfit/physical_description/moods restore as in source; controls/config/identity metadata are not blanket-reset.
 
-Reader projection flattens only text records and inherits turn_number from the containing input. No anchor or empty-input marker enters prose/model context. canUndo is the availability of an input anchor, not visible text; output hook context current-turn uses the timeline even if no text is visible. HTTP reader row shape remains unchanged. This deliberately repairs source recordless/invisible-input undo availability, not privacy policy relaxation.
+Reader projection flattens only text records and inherits turn_number from the containing input. No anchor or empty-input marker enters prose/model context. canUndo is the availability of an input anchor, not visible text; the current turn of a presentation uses the timeline even if no text is visible. HTTP reader row shape remains unchanged. This deliberately repairs source recordless/invisible-input undo availability, not privacy policy relaxation.
 
 All existing destination consumers/fixtures must change together; missing parents/roles/SDK/replay/compaction services must consume this contract when composed. Input numbering still reuses the undone branch's number as source does; it is NOT a unique attempt identifier. Raw-log retry/replay attempt correlation remains an explicit separate missing contract, not solved by this schema.
 
@@ -120,6 +146,28 @@ undo/compaction/restore, not copied by fork, removed by session delete under the
 and journal locks. A change to keys or meaning requires a journal version bump and a
 coordinated update of all readers (debug_log, analysis_debug, replay, debug drawer).
 Non-LLM events are persisted as `kind: "event"` lines (format 2); producers that still lack a bound port are listed in the journal README.
+
+## Presentation retention document 1 (`sessions/{id}/presentation.json`)
+
+A persisted per-session recovery file, NOT part of the session state document, undo
+snapshots, checkpoints or forks, so it does not bump `SESSION_SCHEMA_VERSION`. It carries
+its own `schema_version: 1` (`backend_logic/sessions/presentation/contracts.py`) and is the
+Source's presentation document 1 (runner.py 3041-3124): `{"schema_version": 1,
+"operations": {<operation>: {"operation_id", "revision", "viewer_id", "payload"}}}`, one
+entry per operation, `turn`, `suggestions` or `opening-suggestions`, replaced by the next
+retention of that operation. A `turn` payload is the committed turn already projected for
+the controlled character, the turn response without `error`
+(`backend_logic/sessions/presentation/turn_wire.py`); it never holds canonical beats or
+another viewer's private text.
+
+Decision: retaining the turn adds no version. The entry shape is the one the Source wrote
+under version 1, the document root is unchanged, and destination version-1 files written
+before the turn was retained are valid version-1 documents. A version bump would instead
+make every existing session's retention fail (an unsupported document refuses retention,
+as in the Source) without any semantic change. Any other version is refused, never
+migrated; an entry is decoded strictly only when its operation is retried, and a document
+or entry that does not decode is an error, not a default. Written and read under the
+session lock; removed with the session directory by delete.
 
 ## Prior reference versions
 

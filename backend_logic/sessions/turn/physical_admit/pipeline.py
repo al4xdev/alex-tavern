@@ -2,7 +2,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from typing import Self
 
-from backend_logic.roles.director.beat.schema import validate_physical_proposal_shape
+from backend_logic.roles.director.beat.validation import validate_physical_proposal_shape
 from backend_logic.roles.director.physical.capture.contracts import CapturedEntity
 from backend_logic.world.characters.contracts import ActorId, Body
 from backend_logic.world.physical.contracts import (

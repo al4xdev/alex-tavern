@@ -1,4 +1,4 @@
-"""The whole schema35 document codec against the finite authored fixture documents."""
+"""The whole schema36 document codec against the finite authored fixture documents."""
 
 import json
 from copy import deepcopy
@@ -34,7 +34,7 @@ def mutated(change: str) -> JsonValue:
     assert isinstance(record, dict)
     match change:
         case "version":
-            document["schema_version"] = 34
+            document["schema_version"] = 35
         case "extra":
             document["unexpected"] = True
         case "missing":
@@ -52,7 +52,12 @@ def mutated(change: str) -> JsonValue:
         case "gap":
             first["turn_number"] = 2
         case "plugins":
-            document["plugin_state"] = []
+            # Schema 36 removed the plugin_state member; it is not tolerated or defaulted.
+            document["plugin_state"] = {}
+        case "snapshot_plugins":
+            before = first["before"]
+            assert isinstance(before, dict)
+            before["plugins"] = {}
     return document
 
 
@@ -68,7 +73,8 @@ def mutated(change: str) -> JsonValue:
         ("player_author", "stable historical author"),
         ("binding", "checkpoint id"),
         ("gap", "contiguous"),
-        ("plugins", "object"),
+        ("plugins", "state has unknown fields"),
+        ("snapshot_plugins", "unknown fields"),
     ],
 )
 def test_refusals_name_paths_without_values(change: str, message: str) -> None:
@@ -79,6 +85,6 @@ def test_refusals_name_paths_without_values(change: str, message: str) -> None:
 
 def test_encoder_refuses_an_unsupported_version() -> None:
     state = case("doc", 1, "x").state
-    state.schema_version = 34
+    state.schema_version = 35
     with pytest.raises(WireError, match="Unsupported"):
         encode_state(state)

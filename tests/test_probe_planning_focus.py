@@ -1,6 +1,6 @@
 """Real focus selection after check/prepare/draft, not a Source full-turn replay.
 
-Compare focus/decision context/planning lines only. D schema35 retains empty logical
+Compare focus/decision context/planning lines only. D schema36 retains empty logical
 input5 on skip; Source appends zero records. History schemas, stable C1 authorship
 versus Source Player, and provisional ticks are intentionally not normalized.
 Focus for estimation is neither response-speaker routing nor speech authorization.
@@ -11,7 +11,7 @@ from dataclasses import replace
 from typing import Literal
 
 import pytest
-from probe_planning_fakes import Observer, PassThrough, make_state, submission
+from probe_planning_fakes import Observer, make_state, submission
 from test_director_capture_source_s5_observations import Case, observed_context
 from test_director_planning_source_s5_observations import (
     observed_direction_lines,
@@ -111,9 +111,7 @@ async def test_real_focus_from_locked_draft(
         checked = checking.run(move)
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-focus-operation",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -143,7 +141,6 @@ async def test_real_focus_from_locked_draft(
             assert candidate.capture.game_revision == draft.state.revision
             assert candidate.capture.front_id == expected_front
             assert candidate.direction is draft.state.direction
-            assert candidate.extra_context == ()
             trace.append("planning")
             result = real_planning(candidate)
             returned.append(result)
@@ -154,7 +151,7 @@ async def test_real_focus_from_locked_draft(
             with pytest.raises(ValueError, match="Actor has multiple active front assignments"):
                 probing.run(draft)
             assert not returned
-            assert trace == ["submitted", "filter", "effective"]
+            assert trace == ["submitted", "effective"]
         else:
             actual = probing.run(draft)
             assert actual.focus_actor == expected_actor
@@ -169,7 +166,7 @@ async def test_real_focus_from_locked_draft(
                 assert actual.planning.decision_context == observed_context(case)
                 assert actual.planning.director_lines == observed_director_lines(case)
                 assert actual.planning.direction_lines == observed_direction_lines(case)
-            assert trace == ["submitted", "filter", "effective", "planning"]
+            assert trace == ["submitted", "effective", "planning"]
         assert state == canonical_before
         assert prepared == prepared_before
         assert draft == draft_before

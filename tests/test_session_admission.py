@@ -1,6 +1,6 @@
 """Domain admission of a decoded session (Source validate_game_fronts and registry checks).
 
-Typed mutations of the finite schema35 state; the S21 observer is the Source oracle for
+Typed mutations of the finite schema36 state; the S21 observer is the Source oracle for
 messages and order (spec segment21-spec.md).
 """
 

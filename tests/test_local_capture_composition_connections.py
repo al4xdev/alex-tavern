@@ -13,7 +13,7 @@ from local_capture_fakes import (
     physical_case,
 )
 from physical_capture_fakes import baseline, observed_physical
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.local.capture import run as local
 from backend_logic.roles.director.local.capture.container import Selection
@@ -210,9 +210,7 @@ async def test_actual_local_and_probe_runs_cross_meaningful_typed_handoffs(
     async with lock:
         prepared = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(physical_case(case))))),
-            input_filter=PassThrough(locks, input_trace),
             observer=Observer(locks, input_trace),
-            new_operation_id=lambda: "synthetic-local-rehearsal",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -311,6 +309,6 @@ async def test_actual_local_and_probe_runs_cross_meaningful_typed_handoffs(
                             assert row.before is other.before
         assert len(local_inputs) == 1
         assert state == canonical and prepared == prepared_before and draft == draft_before
-        assert input_trace == ["submitted", "filter", "effective"]
+        assert input_trace == ["submitted", "effective"]
         assert locks.session(state.session_id) is lock and lock.locked()
     assert locks.session(state.session_id) is lock and not lock.locked()

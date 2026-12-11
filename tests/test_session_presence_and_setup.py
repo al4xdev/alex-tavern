@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from test_compaction_manual import SID
 from test_compaction_restore import Harness
-from test_undo_turn import Passthrough
 
 from backend_logic.catalog.presets.contracts import PresetName
 from backend_logic.sessions.errors import PresenceRevisionConflictError, SessionNotFoundError
@@ -343,8 +342,6 @@ async def test_update_session_setup_changes_noop_and_refusals(tmp_path: Path) ->
             locks=run.locks,
             presets=presets,
             log=SetupLog(rec),
-            output_filter=Passthrough(),
-            new_operation_id=lambda: "op-setup",
         )
 
     # Case 13: no change -> changed=False, nothing saved or logged

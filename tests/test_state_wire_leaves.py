@@ -1,4 +1,4 @@
-"""Leaf record codecs against the complete finite schema35 document (session_state_fakes).
+"""Leaf record codecs against the complete finite schema36 document (session_state_fakes).
 
 Each pair must decode the authored wire to the authored typed value and encode it back to
 the identical wire, key order included. Strictness checks cover the Source coercions that

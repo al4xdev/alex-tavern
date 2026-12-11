@@ -17,7 +17,7 @@ from local_capture_fakes import (
     physical_case,
 )
 from physical_capture_fakes import baseline, observed_physical
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.prompts.system import run as rendering
 from backend_logic.roles.director.prompts.system.contracts import Input as RoleInput
@@ -77,9 +77,7 @@ async def test_actual_s8_system_probe(
         checked_before = deepcopy(checked)
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s8-observation",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -140,7 +138,7 @@ async def test_actual_s8_system_probe(
             assert actual.captured.local.history[6].record.speaker == ActorId("C1")
             expected_turns: tuple[int, ...] = (4, 4, 4, 4, 4, 4, 4, 5)
             assert tuple(row.turn_number for row in actual.captured.local.history) == expected_turns
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
         assert state == before and checked == checked_before
         assert prepared == prepared_before and draft == draft_before
         assert locks.session(state.session_id) is lock and lock.locked()

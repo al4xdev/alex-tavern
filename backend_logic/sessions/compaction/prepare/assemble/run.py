@@ -8,9 +8,8 @@ def run(initial: Input, *, encode: HistoryEncoder) -> Assembled:
     return (
         Pipe.get(initial)
             .confirm_inputs()
-                .diff_plugins()
-                    .hash_states(encode)
-                        .bind()
-                            .materialize()
+                .hash_states(encode)
+                    .bind()
+                        .materialize()
     )
     # fmt: on

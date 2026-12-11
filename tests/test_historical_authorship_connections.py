@@ -11,7 +11,7 @@ from copy import deepcopy
 import pytest
 from session_state_fakes import case
 from test_input_history_connections import install_history_encoder
-from test_turn_input_connections import Filter, Observer
+from test_turn_input_connections import Observer
 from turn_publication_fakes import publication_case
 
 from backend_logic.sessions.compaction.checkpoint.admit import run as admitting
@@ -53,7 +53,7 @@ async def test_two_actor_inputs_keep_authors_after_control_switch_and_real_undo(
     unchanged = deepcopy(state)
     locks = LockRegistry()
     sequence: list[str] = []
-    observer, transform = Observer(sequence), Filter(sequence, locks)
+    observer = Observer(sequence)
     checked = checking.run(
         Submission(
             InputTexts("whisper to C3", "C1 private thought", "", ""),
@@ -66,9 +66,7 @@ async def test_two_actor_inputs_keep_authors_after_control_switch_and_real_undo(
     async with locks.session(state.session_id):
         first = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=transform,
             observer=observer,
-            new_operation_id=lambda: "first",
         )
         first_draft = drafting.run(DraftInput(first, None))
         first_rows = deepcopy(first_draft.state.history.inputs[-1].records)
@@ -93,9 +91,7 @@ async def test_two_actor_inputs_keep_authors_after_control_switch_and_real_undo(
         )
         second = await preparing.run(
             PrepareInput(switched, next_checked),
-            input_filter=transform,
             observer=observer,
-            new_operation_id=lambda: "second",
         )
         second_draft = drafting.run(DraftInput(second, None))
         assert second_draft.state.history.inputs[-2].records == first_rows

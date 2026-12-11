@@ -17,14 +17,18 @@ from backend_logic.sessions.fork.contracts import Input as ForkInput
 from backend_logic.sessions.list import run as listing_sessions
 from backend_logic.sessions.list.contracts import Input as ListInput
 from backend_logic.sessions.start import run as starting_session
+from backend_logic.sessions.start.candidate import run as start_candidate
+from backend_logic.sessions.start.committed import run as start_committed
 from backend_logic.sessions.start.contracts import (
     ContractWarningRecord,
+    PresetReader,
     ScenarioNotFoundError,
     Setup,
 )
 from backend_logic.sessions.start.contracts import (
     Input as StartInput,
 )
+from backend_logic.sessions.start.request import run as start_request
 from backend_logic.sessions.state.contracts import SessionId, SessionState
 from backend_logic.sessions.state.history import CompactionEntry
 from backend_logic.sessions.state.load import run as loading_state
@@ -202,7 +206,9 @@ async def test_start_named_scenario_fills_request_omissions(tmp_path: Path) -> N
     assert not run.store.path("sessions/named004").exists()
 
 
-async def test_start_borrow_scene_validation_presets_and_bootstrap(tmp_path: Path) -> None:
+async def test_start_borrow_scene_validation_presets_and_bootstrap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Harness(tmp_path)
     assets = FileStore(ASSETS_ROOT)
     presets = CatalogPresets(run.store, assets, run.locks)
@@ -254,11 +260,25 @@ async def test_start_borrow_scene_validation_presets_and_bootstrap(tmp_path: Pat
     assert loaded_empty is not None
     assert loaded_empty.characters[ActorId("C1")].mind.name == "Thorn"
 
-    # Only a SESSION_START hook can still hand Runner.start_session no characters.
-    async def empty_cast(initial: Setup) -> Setup:
-        initial.characters = {}
-        return initial
+    # Only a wrapper of the request seam (the former session.start) can still hand the
+    # start no characters; the core rejects it.
+    core_request = start_request.run
 
+    async def empty_cast(
+        initial: StartInput,
+        *,
+        store: FileStore,
+        locks: LockRegistry,
+        assets: FileStore,
+        presets: PresetReader,
+    ) -> Setup:
+        setup = await core_request(
+            initial, store=store, locks=locks, assets=assets, presets=presets
+        )
+        setup.characters = {}
+        return setup
+
+    monkeypatch.setattr(start_request, "run", empty_cast)
     with pytest.raises(ValueError, match="The session needs at least one character."):
         await starting_session.run(
             StartInput(characters=_characters(), scene=_scene()),
@@ -268,8 +288,9 @@ async def test_start_borrow_scene_validation_presets_and_bootstrap(tmp_path: Pat
             presets=presets,
             new_session_id=lambda: SessionId("badchar1"),
             now=lambda: "2026-01-03T00:00:00+00:00",
-            on_start=empty_cast,
         )
+    monkeypatch.undo()
+    assert not run.store.path("sessions/badchar1").exists()
 
     # Unknown controlled fallback -> C1
     sid_fb = await starting_session.run(
@@ -341,7 +362,9 @@ async def test_start_borrow_scene_validation_presets_and_bootstrap(tmp_path: Pat
     assert not run.store.path("sessions/badlink1").exists()
 
 
-async def test_start_ontology_warning_and_hooks(tmp_path: Path) -> None:
+async def test_start_ontology_warning_and_seams(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Harness(tmp_path)
     assets = FileStore(ASSETS_ROOT)
     presets = CatalogPresets(run.store, assets, run.locks)
@@ -368,25 +391,43 @@ async def test_start_ontology_warning_and_hooks(tmp_path: Path) -> None:
     )
     assert warnings == [ContractWarningRecord(sid5, ("the player",))]
 
-    # Case 6: hook order start -> before_commit -> after_commit, and before_commit invalid abort
+    # Case 6: seam order request -> candidate -> committed, and invalid candidate abort
     order: list[str] = []
     caller_input = StartInput(
         characters=_characters(), scene=_scene(), narrator_directives="Caller."
     )
+    core_request = start_request.run
 
-    async def on_start(initial: Setup) -> Setup:
+    async def on_start(
+        initial: StartInput,
+        *,
+        store: FileStore,
+        locks: LockRegistry,
+        assets: FileStore,
+        presets: PresetReader,
+    ) -> Setup:
         order.append("session.start")
-        initial.narrator_directives = "From start."
-        return initial
+        setup = await core_request(
+            initial, store=store, locks=locks, assets=assets, presets=presets
+        )
+        setup.narrator_directives = "From start."
+        return setup
 
     async def on_before(candidate: SessionState) -> SessionState:
         order.append("session.before_commit")
+        assert candidate.narrator_directives == "From start." and candidate.revision == 0
+        assert not run.store.path(f"sessions/{candidate.session_id}").exists()
         candidate.narrator_directives = "From hook."
         return candidate
 
     async def on_after(committed: SessionState) -> None:
         order.append("session.after_commit")
         assert committed.narrator_directives == "From hook."
+        assert run.store.path(f"sessions/{committed.session_id}/state.json").exists()
+
+    monkeypatch.setattr(start_request, "run", on_start)
+    monkeypatch.setattr(start_candidate, "run", on_before)
+    monkeypatch.setattr(start_committed, "run", on_after)
 
     sid6 = await starting_session.run(
         caller_input,
@@ -396,16 +437,14 @@ async def test_start_ontology_warning_and_hooks(tmp_path: Path) -> None:
         presets=presets,
         new_session_id=lambda: SessionId("ffffffff"),
         now=lambda: "2026-01-06T00:00:00+00:00",
-        on_start=on_start,
-        on_before_commit=on_before,
-        on_after_commit=on_after,
     )
     assert order == ["session.start", "session.before_commit", "session.after_commit"]
     assert caller_input.narrator_directives == "Caller."
     loaded6 = loading_state.run(sid6, store=run.store).state
     assert loaded6 is not None and loaded6.narrator_directives == "From hook."
+    monkeypatch.undo()
 
-    # before_commit with incomplete actor coverage aborts before publish and skips after_commit
+    # A candidate with incomplete actor coverage aborts before publish and skips committed
     after_called = False
 
     async def on_bad_before(candidate: SessionState) -> SessionState:
@@ -423,6 +462,8 @@ async def test_start_ontology_warning_and_hooks(tmp_path: Path) -> None:
         nonlocal after_called
         after_called = True
 
+    monkeypatch.setattr(start_candidate, "run", on_bad_before)
+    monkeypatch.setattr(start_committed, "run", on_after_never)
     with pytest.raises(ValueError):
         await starting_session.run(
             StartInput(characters=_characters(), scene=_scene()),
@@ -432,8 +473,6 @@ async def test_start_ontology_warning_and_hooks(tmp_path: Path) -> None:
             presets=presets,
             new_session_id=lambda: SessionId("badhook1"),
             now=lambda: "2026-01-06T00:00:00+00:00",
-            on_before_commit=on_bad_before,
-            on_after_commit=on_after_never,
         )
     assert not after_called
     assert not run.store.path("sessions/badhook1").exists()

@@ -1,20 +1,7 @@
 from dataclasses import dataclass
-from typing import Protocol
 
 from backend_logic.runtime.config.providers.contracts import TokenCount
-from backend_logic.sessions.presentation.contracts import MoveSuggestion
-from backend_logic.sessions.state.contracts import SessionId, SessionState
-from backend_logic.world.characters.contracts import ActorId
-
-
-class SuggestionsOutputHook(Protocol):
-    async def __call__(
-        self,
-        suggestions: list[MoveSuggestion],
-        state: SessionState,
-        target_id: ActorId,
-        /,
-    ) -> list[MoveSuggestion]: ...
+from backend_logic.sessions.state.contracts import SessionId
 
 
 @dataclass(frozen=True, repr=False)

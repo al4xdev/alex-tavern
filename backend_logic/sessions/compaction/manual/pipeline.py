@@ -8,12 +8,12 @@ from ...errors import SessionNotFoundError
 from ...publish.contracts import PublicationError, Write
 from ...state.load import run as loading
 from ..complete import run as completing
-from ..complete.contracts import AfterCommit, CompactLog
+from ..complete.contracts import CompactLog
 from ..complete.contracts import Input as CompleteInput
 from ..contracts import Clock
 from ..prepare.assemble.contracts import HistoryEncoder
 from ..prepare.preparation import run as preparing
-from ..prepare.preparation.contracts import BeforeCommit, Prepared
+from ..prepare.preparation.contracts import Prepared
 from ..prepare.progress.contracts import Sink
 from ..prepare.progress.emitter import Emitter
 from ..prepare.request import run as requesting
@@ -68,15 +68,11 @@ class Pipe:
         self.container.stage = "requested"
         return self
 
-    async def prepare(
-        self, *, call: ModelCall, before_commit: BeforeCommit, encode: HistoryEncoder
-    ) -> Self:
+    async def prepare(self, *, call: ModelCall, encode: HistoryEncoder) -> Self:
         request, emitter = self.container.request, self.container.emitter
         if self.container.stage != "requested" or request is None or emitter is None:
             raise RuntimeError("Compaction preparation requires a request")
-        preparation = await preparing.run(
-            request, call=call, before_commit=before_commit, encode=encode, emitter=emitter
-        )
+        preparation = await preparing.run(request, call=call, encode=encode, emitter=emitter)
         self.container.preparation = preparation
         if isinstance(preparation, Prepared):
             self.container.stage = "prepared"
@@ -100,7 +96,6 @@ class Pipe:
         candidate = deepcopy(state)
         candidate.history = deepcopy(compacted.history)
         candidate.story_summary = compacted.story_summary
-        candidate.plugin_state = deepcopy(compacted.plugin_state)
         candidate.compaction_stack = [*candidate.compaction_stack, compacted.entry]
         candidate.revision = state.revision + 1
         self.container.candidate = candidate
@@ -147,7 +142,7 @@ class Pipe:
         self.container.stage = "published"
         return self
 
-    async def complete(self, *, log: CompactLog, after_commit: AfterCommit) -> Self:
+    async def complete(self, *, log: CompactLog) -> Self:
         publication, preparation = self.container.publication, self.container.preparation
         emitter = self.container.emitter
         if (
@@ -166,7 +161,6 @@ class Pipe:
                 preparation.total_units,
             ),
             log=log,
-            after_commit=after_commit,
             emitter=emitter,
         )
         self.container.stage = "completed"

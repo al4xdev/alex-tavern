@@ -24,7 +24,7 @@ from local_capture_fakes import (
     physical_case,
 )
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 from test_probe_user_source_s9_observations import observed_extra, observed_planning
 
 from backend_logic.roles.director.prompts.user.prepare.contracts import GlobalHistory, LocalHistory
@@ -97,9 +97,7 @@ async def test_actual_s10_forced_resolution(
         checked_before = deepcopy(checked)
         initial = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s10-observation",
         )
         initial_before = deepcopy(initial)
         draft = drafting.run(DraftInput(initial, None))
@@ -225,7 +223,7 @@ async def test_actual_s10_forced_resolution(
         assert draft.anchor is anchor and draft.move is move
         assert draft == draft_before and state == before
         assert checked == checked_before and initial == initial_before
-        assert lock.locked() and trace == ["submitted", "filter", "effective"]
+        assert lock.locked() and trace == ["submitted", "effective"]
     assert not lock.locked() and locks.session(state.session_id) is lock
 
 
@@ -250,9 +248,7 @@ async def test_d_upstream_unknown_request_normalizes_before_role(
         raw = replace(submission("populated-control"), force_speaker="unknown")
         prepared = await preparing.run(
             PrepareInput(state, checking.run(raw)),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-d-normalization",
         )
         draft = drafting.run(DraftInput(prepared, None))
         draft_before = deepcopy(draft)
@@ -264,5 +260,5 @@ async def test_d_upstream_unknown_request_normalizes_before_role(
         assert selections[0].references is result.prepared.context.references
         assert result.forced.public_reference is None
         assert state == before and draft == draft_before and lock.locked()
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
     assert not lock.locked()

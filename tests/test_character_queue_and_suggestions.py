@@ -12,10 +12,9 @@ from test_compaction_restore import Harness
 from test_director_beat import _make_state
 from test_llm_exchange_connections import Bytes
 from test_runtime_binding_connections import Sink, Store, runtime_for
-from test_undo_turn import Passthrough
 
 from backend_logic.llm.call.contracts import Output as CallOutput
-from backend_logic.presentation.contracts import OutputContext, OutputTexts
+from backend_logic.roles.character.act import run as acting
 from backend_logic.roles.character.act.contracts import (
     PHYSICAL_ACTION_CORRECTION,
     REPETITION_CORRECTION,
@@ -24,10 +23,13 @@ from backend_logic.roles.character.act.contracts import (
     ModelCall,
     PromptInput,
     WhisperGuardOutcome,
+    WhisperGuardSink,
 )
 from backend_logic.roles.character.act.contracts import Input as ActInput
 from backend_logic.roles.character.act.run import run as character_act
-from backend_logic.roles.suggest.moves.contracts import ALTERNATIVES_INSTRUCTION
+from backend_logic.roles.suggest.moves import run as suggesting_moves
+from backend_logic.roles.suggest.moves.contracts import ALTERNATIVES_INSTRUCTION, SuggestedMove
+from backend_logic.roles.suggest.moves.contracts import Input as MovesInput
 from backend_logic.runtime.application.capture.run import run as capture
 from backend_logic.runtime.application.contracts import RuntimeState
 from backend_logic.runtime.config.active.request.contracts import RequestDefaults
@@ -35,7 +37,8 @@ from backend_logic.runtime.config.providers.contracts import TokenCount
 from backend_logic.runtime.model.contracts import Input as ModelInput
 from backend_logic.runtime.model.run import run as model
 from backend_logic.sessions.errors import SessionNotFoundError
-from backend_logic.sessions.presentation.contracts import MoveSuggestion
+from backend_logic.sessions.presentation.contracts import MoveSuggestion, SuggestionsPayload
+from backend_logic.sessions.presentation.present.suggestions import run as presenting_suggestions
 from backend_logic.sessions.state.contracts import SessionId, SessionState
 from backend_logic.sessions.state.history import (
     HistoryRecord,
@@ -102,7 +105,6 @@ def _snap(state: SessionState) -> UndoSnapshot:
         0,
         {cid: deepcopy(c.body) for cid, c in state.characters.items()},
         {cid: c.mind.current_mood for cid, c in state.characters.items()},
-        deepcopy(state.plugin_state),
         {},
         deepcopy(state.dispositions),
         0,
@@ -138,19 +140,23 @@ def _suggestions_reply(items: list[JsonValue]) -> httpx.Response:
     return httpx.Response(200, stream=Bytes(json.dumps(body).encode()))
 
 
-class _SuffixFilter:
-    def __init__(self, suffix: str) -> None:
-        self.suffix = suffix
+def _suffix_presentation(monkeypatch: pytest.MonkeyPatch, suffix: str) -> None:
+    """A wrapper at the suggestions presentation seam (the former engine.output)."""
 
-    async def filter(self, initial: OutputTexts, *, context: OutputContext) -> OutputTexts:
-        return OutputTexts(
-            initial.operation,
-            initial.viewer_id,
-            {
-                key: (f"{value}{self.suffix}" if value.strip() else value)
-                for key, value in initial.texts.items()
-            },
+    async def present(initial: SuggestionsPayload) -> SuggestionsPayload:
+        return SuggestionsPayload(
+            [
+                MoveSuggestion(
+                    *(
+                        f"{value}{suffix}" if value.strip() else value
+                        for value in (item.speech, item.thought, item.action)
+                    )
+                )
+                for item in initial.suggestions
+            ]
         )
+
+    monkeypatch.setattr(presenting_suggestions, "run", present)
 
 
 def _setup_queue_state(run: Harness) -> SessionState:
@@ -752,38 +758,35 @@ async def test_admissible_speech_intents_drops_and_resolve_mandates(tmp_path: Pa
     assert state.history.inputs[-1].records == out.records
 
 
-async def test_character_hooks_wrap_and_output_filter(tmp_path: Path) -> None:
+async def test_character_act_wrapper_replaces_the_call_and_its_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`roles.character.act.run` is the former character.call/character.output seam."""
     run = Harness(tmp_path)
     state = _setup_queue_state(run)
     wire_calls = 0
+    seen: list[ActInput] = []
 
     def handle(_req: httpx.Request) -> httpx.Response:
         nonlocal wire_calls
         wire_calls += 1
         return _char_reply("Never", "Never", "Never")
 
-    async def call_hook(
-        _inner: object,
-        _state: SessionState,
-        cid: ActorId,
-        turn: int,
+    async def wrapped(
+        initial: ActInput,
+        *,
+        call: ModelCall,
+        on_whisper_guard: WhisperGuardSink | None = None,
     ) -> CharacterOutput:
-        assert cid == ActorId("C2") and turn == 2
-        return CharacterOutput("Wrapped speech.", "Wrapped thought.", "Wrapped intent.")
-
-    async def output_hook(
-        output: CharacterOutput,
-        _state: SessionState,
-        cid: ActorId,
-        turn: int,
-    ) -> CharacterOutput:
-        assert cid == ActorId("C2") and turn == 2
+        seen.append(initial)
+        output = CharacterOutput("Wrapped speech.", "Wrapped thought.", "Wrapped intent.")
         return CharacterOutput(
             f"{output.speech} [filtered]",
             f"{output.thought} [filtered]",
             f"{output.action_intent} [filtered]",
         )
 
+    monkeypatch.setattr(acting, "run", wrapped)
     events = (
         ScopedEvent(
             SourceIndex(0),
@@ -799,11 +802,12 @@ async def test_character_hooks_wrap_and_output_filter(tmp_path: Path) -> None:
         out = await running_speakers(
             SpeakersInput(state, (ActorId("C2"),), events, 2, None, TokenCount(256)),
             call=_caller(runtime_for(_rt_store(tmp_path), client)),
-            character_call_hook=call_hook,
-            character_output_hook=output_hook,
         )
 
     assert wire_calls == 0
+    assert [(item.session_id, item.turn_number) for item in seen] == [(state.session_id, 2)]
+    # The wrapper sees the character's own prompt input, never another sheet.
+    assert "SECRET-KNOW-ANA" not in repr(seen[0].prompt)
     assert len(out.responses) == 1
     resp = out.responses[0]
     assert resp.speech == "Wrapped speech. [filtered]"
@@ -816,7 +820,9 @@ async def test_character_hooks_wrap_and_output_filter(tmp_path: Path) -> None:
     ]
 
 
-async def test_suggest_actions_s25b_wire_guards_hooks_and_retention(tmp_path: Path) -> None:
+async def test_suggest_actions_s25b_wire_guards_seams_and_retention(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Harness(tmp_path)
     state = _setup_queue_state(run)
     snap = _snap(state)
@@ -861,22 +867,23 @@ async def test_suggest_actions_s25b_wire_guards_hooks_and_retention(tmp_path: Pa
         bodies.append(json.loads(req.content))
         return _suggestions_reply(happy_items)
 
-    async def sug_hook(
-        suggestions: list[MoveSuggestion],
-        _state: SessionState,
-        target_id: ActorId,
-    ) -> list[MoveSuggestion]:
-        assert target_id == ActorId("C1")
+    core_moves = suggesting_moves.run
+
+    async def moves(initial: MovesInput, *, call: ModelCall) -> list[SuggestedMove]:
+        # The former suggestions.output seam: before retention, so a retry keeps it.
+        assert initial.target_id == ActorId("C1")
         return [
-            MoveSuggestion(
+            SuggestedMove(
                 f"{item.speech} [hook]" if item.speech else "",
                 f"{item.thought} [hook]" if item.thought else "",
                 f"{item.action} [hook]" if item.action else "",
             )
-            for item in suggestions
+            for item in await core_moves(initial, call=call)
         ]
 
-    # Part 1: Happy path + suggestions_output_hook + output_filter + presentation.json retention.
+    monkeypatch.setattr(suggesting_moves, "run", moves)
+    _suffix_presentation(monkeypatch, " [filtered]")
+    # Part 1: Happy path + moves seam + presentation seam + presentation.json retention.
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle_happy)) as client:
         runtime = runtime_for(_rt_store(tmp_path / "h"), client)
         result = await suggesting_actions(
@@ -884,9 +891,7 @@ async def test_suggest_actions_s25b_wire_guards_hooks_and_retention(tmp_path: Pa
             store=run.store,
             locks=run.locks,
             call=_caller(runtime),
-            output_filter=_SuffixFilter(" [filtered]"),
             new_operation_id=lambda: "9" * 32,
-            suggestions_output_hook=sug_hook,
         )
 
     assert len(bodies) == 1
@@ -949,7 +954,8 @@ async def test_suggest_actions_s25b_wire_guards_hooks_and_retention(tmp_path: Pa
         ]
     }
 
-    # Part 2: Retry suggestion_output + deterministic fallbacks.
+    # Part 2: Retry suggestion_output + deterministic fallbacks, core seams only.
+    monkeypatch.undo()
     bad_items: list[JsonValue] = [
         {
             "speech": "I walk to the door. Wait here.",
@@ -977,7 +983,6 @@ async def test_suggest_actions_s25b_wire_guards_hooks_and_retention(tmp_path: Pa
             store=run.store,
             locks=run.locks,
             call=_caller(runtime_r),
-            output_filter=Passthrough(),
             new_operation_id=lambda: "8" * 32,
         )
 
@@ -1007,7 +1012,6 @@ async def test_suggest_actions_s25b_wire_guards_hooks_and_retention(tmp_path: Pa
                 store=run.store,
                 locks=run.locks,
                 call=_caller(runtime_g),
-                output_filter=Passthrough(),
                 new_operation_id=lambda: "7" * 32,
             )
 

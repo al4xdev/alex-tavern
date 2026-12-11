@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from local_capture_fakes import LocalCase, local_state, observed_owner, physical_case
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.prompts.user.scene import run as rendering
 from backend_logic.roles.director.prompts.user.scene.contracts import Input, UserScene
@@ -142,9 +142,7 @@ async def test_actual_s13_scene(
     async with lock:
         initial = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(physical_case(case))))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s13-observation",
         )
         draft = drafting.run(DraftInput(initial, None))
         draft_before = deepcopy(draft)
@@ -221,5 +219,5 @@ async def test_actual_s13_scene(
         assert result.history.prefix.forced == prefix_snapshots[0].forced
         assert state == before and draft == draft_before
         assert draft.anchor is anchor and draft.move is move
-        assert lock.locked() and trace == ["submitted", "filter", "effective"]
+        assert lock.locked() and trace == ["submitted", "effective"]
     assert not lock.locked() and locks.session(state.session_id) is lock

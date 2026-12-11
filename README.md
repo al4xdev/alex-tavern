@@ -27,17 +27,18 @@ HOST=127.0.0.1 PORT=8000 .venv/bin/python -m backend_frontend.http.server
 `tools/parity` drives the original and the reconstruction through the same HTTP scenarios against
 a scripted fake LLM and compares effective LLM inputs, responses and persisted state. Every
 remaining divergence is classified and cited in `tools/parity/classifications.json`: documented
-redesigns (stable authorship instead of a "Player" speaker, session schema 35) and original bugs
+redesigns (stable authorship instead of a "Player" speaker, session schema 36) and original bugs
 that the reconstruction does not reproduce (the Historian receiving whispers and zone-limited
 records). See [tools/README.md](tools/README.md).
 
 Known gaps, outside that parity:
 
 - Plugins: the lifecycle (install, activation, configuration, hub, Experiences, commands) and the
-  official plugins are being rebuilt under the approved "Plugins 2" design; the current in-process
-  hook host loads no plugin from disk.
+  official plugins are being rebuilt under the approved "Plugins 2" design. The old hook SDK is
+  gone from the core; plugins wrap the seams listed in
+  [docs/design/plugin-seams.md](docs/design/plugin-seams.md).
 - Delivery: `start.sh`, `Dockerfile` and the Android packaging still target the replaced backend.
-- Owner tooling: the debug MCP server, playtest harness and plugin author/hub CLIs were not
+- Owner tooling: the debug MCP server, playtest harness and plugin hub CLI were not
   reconstructed.
 
 ## Development
@@ -50,6 +51,9 @@ uvx ruff check . && uvx ruff format --check .
 .venv/bin/mypy backend_logic backend_frontend tests tools/parity
 .venv/bin/pytest -q
 ```
+
+Plugins: `.venv/bin/python tools/plugins/cli.py` (scaffold, validate, compile, check, test,
+trace, pack); see [docs/design/plugin-authoring.md](docs/design/plugin-authoring.md).
 
 `.data/` (runtime data) and `.dumps/` (reference snapshots, parity runs, scratch) are local and
 ignored.

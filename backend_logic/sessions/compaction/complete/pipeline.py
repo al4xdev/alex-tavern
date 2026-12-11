@@ -1,9 +1,8 @@
-from copy import deepcopy
 from typing import Self
 
 from ..prepare.progress.emitter import Emitter
 from .container import Container
-from .contracts import AfterCommit, AfterCommitContext, CompactLog, CompactRecord, Input, Output
+from .contracts import CompactLog, CompactRecord, Input, Output
 
 
 class Pipe:
@@ -46,26 +45,11 @@ class Pipe:
         self.container.stage = "recorded"
         return self
 
-    async def notify(self, after_commit: AfterCommit) -> Self:
+    def announce(self, emitter: Emitter) -> Self:
+        """`completed` comes last (runner.py 3612-3614)."""
         initial = self.container.input
         if self.container.stage != "recorded" or initial is None:
-            raise RuntimeError("After-commit notification requires the compact record")
-        await after_commit(
-            AfterCommitContext(
-                deepcopy(initial.state),
-                initial.result.cutoff_turn_number,
-                initial.result.evicted_records,
-                initial.result,
-            )
-        )
-        self.container.stage = "notified"
-        return self
-
-    def announce(self, emitter: Emitter) -> Self:
-        """`completed` comes last, after the hooks (runner.py 3612-3614)."""
-        initial = self.container.input
-        if self.container.stage != "notified" or initial is None:
-            raise RuntimeError("Completion event requires the after-commit notification")
+            raise RuntimeError("Completion event requires the compact record")
         emitter.emit(
             "completed", initial.completed_units, initial.total_units, result=initial.result
         )

@@ -155,7 +155,7 @@ def test_historical_actor_owns_thought_independently_of_current_control_and_undo
     anchor.scene.present_characters = [B, "Player"]
     anchor.bodies[A].physical_description = "CHANGED-PRIVATE-BODY"
     anchor.moods[A] = "PRIVATE-MOOD"
-    anchor.plugins.by_plugin["fixture"] = {"note": "DIFFERENT-UNDO"}
+    anchor.watcher.quiet_turns = 99
     anchor.perspectives[B] = Perspective(0, 0, {}, ["PRIVATE-MEMORY"], "SECRET-SUMMARY", 0)
     assert (
         run(initial) == text == "Turn 1 | TYPE=PRIVATE THOUGHT | SPEAKER=Ada: my previous thought"

@@ -10,24 +10,11 @@ from ...state.load import run as loading
 from ..checkpoint.wire import decode_checkpoint
 from ..history.restore import run as restoring
 from ..history.restore.contracts import Input as HistoryInput
+from .committed import run as observing_commit
 from .container import Container, Stage
-from .contracts import (
-    AfterCommit,
-    AfterCommitContext,
-    ConflictContext,
-    ConflictResolvers,
-    Input,
-    NotRestored,
-    Output,
-    Restored,
-    RestoreLog,
-    RestoreRecord,
-)
-from .plugin_delta import run as inverting
-from .plugin_delta.contracts import Input as InvertInput
+from .contracts import Input, NotRestored, Output, Restored, RestoreLog, RestoreRecord
 
 NO_CHECKPOINT = "No compaction checkpoint found."
-UNRESOLVED = "Plugin state changed after compaction; undo requires a resolver."
 
 
 class Pipe:
@@ -110,57 +97,18 @@ class Pipe:
         self.container.stage = "history"
         return self
 
-    def invert_plugins(self) -> Self:
-        self._require("history")
-        state, checkpoint = self.container.state, self.container.checkpoint
-        if state is None or checkpoint is None:
-            raise RuntimeError("Plugin inversion requires the checkpoint")
-        inverted = inverting.run(InvertInput(state.plugin_state, checkpoint.plugin_state_delta))
-        self.container.plugins = inverted.restored
-        self.container.conflicts = inverted.conflicts
-        self.container.stage = "plugins"
-        return self
-
-    async def resolve_conflicts(self, *, resolvers: ConflictResolvers) -> Self:
-        """Each owning plugin settles its whole namespace; one unowned conflict refuses."""
-        self._require("plugins")
-        state, entry = self.container.state, self.container.entry
-        plugins, conflicts = self.container.plugins, self.container.conflicts
-        if state is None or entry is None or plugins is None or conflicts is None:
-            raise RuntimeError("Conflict resolution requires the inverted documents")
-        unresolved: list[str] = []
-        for plugin_id, paths in conflicts.items():
-            if not resolvers.owns(plugin_id):
-                unresolved.append(plugin_id)
-                continue
-            current = deepcopy(state.plugin_state.by_plugin.get(plugin_id))
-            resolved = await resolvers.resolve(
-                plugin_id, current, ConflictContext(list(paths), entry.checkpoint_id)
-            )
-            if resolved is None:
-                plugins.by_plugin.pop(plugin_id, None)
-            else:
-                plugins.by_plugin[plugin_id] = resolved
-        if unresolved:
-            return self.settle(
-                NotRestored(UNRESOLVED, len(state.compaction_stack), tuple(sorted(unresolved)))
-            )
-        self.container.stage = "staged"
-        return self
-
     def stage_candidate(self) -> Self:
-        self._require("staged")
+        self._require("history")
         state, history = self.container.state, self.container.history
-        plugins = self.container.plugins
-        if state is None or history is None or plugins is None:
-            raise RuntimeError("Candidate requires the restored history and plugins")
+        if state is None or history is None:
+            raise RuntimeError("Candidate requires the restored history")
         candidate = deepcopy(state)
         candidate.history = history.history
         candidate.story_summary = history.story_summary
-        candidate.plugin_state = plugins
         candidate.compaction_stack = candidate.compaction_stack[:-1]
         candidate.revision = state.revision + 1
         self.container.candidate = candidate
+        self.container.stage = "staged"
         return self
 
     def publish(self, *, store: FileStore) -> Self:
@@ -200,16 +148,19 @@ class Pipe:
         self.container.recorded = True
         return self
 
-    async def after_commit(self, *, store: FileStore, after_commit: AfterCommit) -> Self:
-        state, output = self.container.state, self.container.output
-        if self.container.stage != "published" or not self.container.recorded:
-            raise RuntimeError("After-commit requires a logged publication")
-        if state is None or not isinstance(output, Restored):
-            raise RuntimeError("After-commit requires a restored outcome")
-        reloaded = loading.run(state.session_id, store=store).state
-        if reloaded is None:
-            raise RuntimeError("Restored session vanished before after-commit")
-        await after_commit(AfterCommitContext(reloaded, output))
+    async def observe_commit(self) -> Self:
+        """The post-commit seam of a restore that happened, after its log; never replayed."""
+        self._require("published")
+        candidate, output = self.container.candidate, self.container.output
+        if candidate is None or not isinstance(output, Restored) or not self.container.recorded:
+            raise RuntimeError("Restore observation requires a logged publication")
+        try:
+            # A detached copy: the seam's changes are never saved.
+            await observing_commit.run(deepcopy(candidate), result=output)
+        except BaseException as error:
+            error.add_note("Compaction restore already committed; do not repeat it")
+            raise
+        self.container.stage = "observed"
         return self
 
     def materialize(self) -> Output:

@@ -6,7 +6,7 @@ from backend_logic.catalog.scenarios.contracts import PhysicalEntityDefinition
 from backend_logic.world.characters.contracts import ActorId, Character
 from backend_logic.world.scene.contracts import Scene
 
-from ..state.contracts import SessionId, SessionState
+from ..state.contracts import SessionId
 
 
 @dataclass(repr=False)
@@ -29,7 +29,7 @@ class Input:
 
 @dataclass(repr=False)
 class Setup:
-    """Resolved session configuration (ref main.py:582-603 `cfg`), seen by SESSION_START.
+    """Resolved session configuration (ref main.py:582-603 `cfg`), output of `request.run`.
 
     `characters`/`scene`/`physical_entities` remain None when neither the request nor
     its scenario supplied them; Runner.start_session then applies its own defaults.
@@ -54,18 +54,6 @@ class ScenarioNotFoundError(LookupError):
 
 class PresetReader(Protocol):
     async def read(self, name: PresetName) -> PresetView | None: ...
-
-
-class SessionStartHook(Protocol):
-    async def __call__(self, initial: Setup, /) -> Setup: ...
-
-
-class BeforeCommitHook(Protocol):
-    async def __call__(self, candidate: SessionState, /) -> SessionState: ...
-
-
-class AfterCommitHook(Protocol):
-    async def __call__(self, committed: SessionState, /) -> None: ...
 
 
 @dataclass(frozen=True)

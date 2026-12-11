@@ -1,5 +1,3 @@
-from collections.abc import Callable
-from copy import deepcopy
 from typing import Self
 
 from backend_logic.conversation.contracts import BoundaryError
@@ -8,14 +6,13 @@ from backend_logic.world.characters.contracts import ActorId
 from ..contracts import (
     EffectiveObservation,
     ForcedSpeaker,
-    InputContext,
-    InputFilter,
     InputObserver,
     MoveField,
     ResolvedInput,
     Routing,
     SubmittedObservation,
 )
+from ..transform import run as transforming
 from .container import Container
 from .contracts import Input
 
@@ -97,41 +94,38 @@ class Pipe:
         self.container.submitted_observed = True
         return self
 
-    async def transform(
-        self,
-        *,
-        input_filter: InputFilter,
-        new_operation_id: Callable[[], str],
-    ) -> Self:
+    async def transform(self) -> Self:
         if (
             self.container.input is None
             or self.container.routing is None
             or not self.container.submitted_observed
         ):
-            raise RuntimeError("Input filter requires raw observation and routing")
+            raise RuntimeError("Input transform requires raw observation and routing")
+        submitted = self.container.input.checked.submission.texts
         try:
-            candidate = await input_filter.filter(
-                deepcopy(self.container.input.checked.submission.texts),
-                context=InputContext(
-                    self.container.input.state,
-                    self.container.input.turn_number,
-                    new_operation_id(),
-                    self.container.routing,
-                ),
+            transformed = await transforming.run(submitted)
+            # Routing, audience and records were decided from the submitted texts, so a
+            # transform may reword a field but never populate or erase one.
+            pairs = (
+                (submitted.speech, transformed.speech),
+                (submitted.thought, transformed.thought),
+                (submitted.action, transformed.action),
+                (submitted.event, transformed.event),
             )
-            self.container.input.checked.submission.texts.validate_transform(candidate)
-            self.container.filtered = candidate
+            if any(bool(before.strip()) != bool(after.strip()) for before, after in pairs):
+                raise ValueError("Input transform cannot populate or erase a field")
         except Exception as error:
             raise BoundaryError("input", "turn", operation_id=None, committed=False) from error
+        self.container.transformed = transformed
         return self
 
     def resolve_force_and_changes(self) -> Self:
         if (
             self.container.input is None
             or self.container.routing is None
-            or self.container.filtered is None
+            or self.container.transformed is None
         ):
-            raise RuntimeError("Effective input requires validated filter output")
+            raise RuntimeError("Effective input requires the transformed texts")
         requested = self.container.routing.requested_force_speaker
         effective: ForcedSpeaker = None
         if requested == "Narrator":
@@ -144,12 +138,12 @@ class Pipe:
             effective = ActorId(requested)
         original = self.container.input.checked.submission.texts
         comparisons: tuple[tuple[MoveField, str, str], ...] = (
-            ("speech", original.speech, self.container.filtered.speech),
-            ("thought", original.thought, self.container.filtered.thought),
-            ("action", original.action, self.container.filtered.action),
+            ("speech", original.speech, self.container.transformed.speech),
+            ("thought", original.thought, self.container.transformed.thought),
+            ("action", original.action, self.container.transformed.action),
         )
         self.container.output = ResolvedInput(
-            self.container.filtered,
+            self.container.transformed,
             self.container.routing,
             effective,
             self.container.input.checked.submission.responding_to,

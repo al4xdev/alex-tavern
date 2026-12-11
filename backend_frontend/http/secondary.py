@@ -45,10 +45,6 @@ from backend_logic.catalog.scenarios.read.run import run as run_read_scenario
 from backend_logic.catalog.scenarios.save.contracts import Input as ScenarioSaveInput
 from backend_logic.catalog.scenarios.save.run import run as run_save_scenario
 from backend_logic.llm.call.contracts import Output as CallOutput
-from backend_logic.plugins.contracts import PluginId
-from backend_logic.plugins.journal.contracts import ReadInput as PluginJournalReadInput
-from backend_logic.plugins.journal.run import run as run_plugin_journal
-from backend_logic.presentation.contracts import OutputContext, OutputFilter, OutputTexts
 from backend_logic.runtime.application.capture.run import run as capture_model_binding
 from backend_logic.runtime.application.configure.contracts import ChangeError
 from backend_logic.runtime.application.configure.contracts import Input as ConfigureInput
@@ -89,11 +85,6 @@ from .contracts import (
 )
 
 
-class _PassthroughOutputFilter:
-    async def filter(self, initial: OutputTexts, *, context: OutputContext) -> OutputTexts:
-        return initial
-
-
 class _BoundModelCall:
     def __init__(self, binding: ModelBinding) -> None:
         self._binding = binding
@@ -111,12 +102,6 @@ class _PresetClock:
         if parsed.tzinfo is None:
             return parsed.replace(tzinfo=UTC)
         return parsed.astimezone(UTC)
-
-
-def _resolve_output_filter(deps: AppDependencies) -> OutputFilter:
-    if deps.output_filter is not None:
-        return deps.output_filter
-    return _PassthroughOutputFilter()
 
 
 def _model_call(deps: AppDependencies) -> _BoundModelCall:
@@ -334,7 +319,6 @@ def register_secondary_routes(app: FastAPI, deps: AppDependencies) -> None:
                 store=deps.runtime.store,
                 locks=deps.runtime.locks,
                 call=_model_call(deps),
-                output_filter=_resolve_output_filter(deps),
                 new_operation_id=deps.new_operation_id,
             )
             return _encode_retained_payload(payload)
@@ -582,49 +566,6 @@ def register_secondary_routes(app: FastAPI, deps: AppDependencies) -> None:
         except Exception as error:
             _raise_http_error(error)
 
-    @app.get("/plugins")
-    async def list_plugins() -> dict[str, JsonValue]:
-        if deps.plugin_host is None:
-            return {"loaded": [], "failed": [], "disabled_for_boot": []}
-        loaded: list[JsonValue] = [str(item) for item in sorted(deps.plugin_host.loaded)]
-        failed: list[JsonValue] = [str(item) for item in sorted(deps.plugin_host.failed)]
-        disabled: list[JsonValue] = [
-            str(item) for item in sorted(deps.plugin_host.disabled_for_boot)
-        ]
-        return {
-            "loaded": loaded,
-            "failed": failed,
-            "disabled_for_boot": disabled,
-        }
-
-    @app.get("/plugins/events")
-    async def list_plugin_events(
-        plugin_id: str | None = None, limit: int = 200
-    ) -> dict[str, JsonValue]:
-        try:
-            output = run_plugin_journal(
-                PluginJournalReadInput(
-                    plugin_id=PluginId(plugin_id) if plugin_id is not None else None,
-                    limit=limit,
-                ),
-                store=deps.runtime.store,
-            )
-            return {
-                "events": [
-                    {
-                        "timestamp": event.timestamp,
-                        "plugin_id": str(event.plugin_id),
-                        "kind": event.kind,
-                        "hook": event.hook,
-                        "error_type": event.error_type,
-                        "detail": event.detail,
-                    }
-                    for event in output.events
-                ]
-            }
-        except Exception as error:
-            _raise_http_error(error)
-
     @app.get("/scenario-defaults")
     async def get_scenario_defaults(name: str | None = None) -> dict[str, JsonValue]:
         try:
@@ -644,23 +585,6 @@ def register_secondary_routes(app: FastAPI, deps: AppDependencies) -> None:
             raise HTTPException(status_code=404, detail=str(error)) from error
         except Exception as error:
             _raise_http_error(error)
-
-    @app.get("/commands")
-    async def list_commands() -> dict[str, JsonValue]:
-        return {"schema_version": 2, "commands": []}
-
-    @app.post("/session/{session_id}/commands/{command_name}")
-    async def execute_command(session_id: str, command_name: str) -> dict[str, JsonValue]:
-        # Source Runner.execute_command resolves the command BEFORE the session; no
-        # plugin command registry is bound in this composition, so none is available.
-        raise HTTPException(
-            status_code=404,
-            detail={
-                "code": "command_not_found",
-                "message": f"Command /{command_name} is not available.",
-                "field": None,
-            },
-        )
 
     @app.get("/session/{session_id}/avatars")
     async def list_session_avatars(session_id: str) -> JSONResponse:
@@ -723,11 +647,3 @@ def register_secondary_routes(app: FastAPI, deps: AppDependencies) -> None:
             media_type="image/webp",
             headers={"ETag": etag, "Cache-Control": "private, max-age=31536000, immutable"},
         )
-
-    @app.get("/experiences")
-    async def list_experiences() -> dict[str, JsonValue]:
-        return {"experiences": [], "active_experience_id": None}
-
-    @app.get("/plugins/catalog")
-    async def list_plugin_catalog() -> dict[str, JsonValue]:
-        return {"plugins": [], "hub_available": False}

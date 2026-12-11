@@ -1,20 +1,22 @@
 """Compaction preparation composed end to end (runner.py 3358..3538, S16 + S17 + S18).
 
 The Historian call goes through the actual runtime model service and a scripted HTTP
-transport; the before-commit step and the history wire are typed fakes (the plugin runtime
-and the real codec are other phases). Progress sequences and counts come from the sealed
-S16/S18 observations: a success stops at `before_commit`, a failure after the announcement
-is `[checking, summarizing(0/1), failed(0/1)]`. No real provider, credentials or data.
+transport; the history wire is a typed fake (the real codec is another phase). The former
+before-commit step is the `prepare.assemble` seam, wrapped here the way a plugin would.
+Progress sequences and counts come from the sealed S16/S18 observations: a success stops at
+`before_commit`, a failure after the announcement is `[checking, summarizing(0/1),
+failed(0/1)]`. No real provider, credentials or data.
 """
 
 import json
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
 import httpx
 import pytest
-from test_compaction_assemble import CREATED, PLUGINS, encode
+from test_compaction_assemble import CREATED, encode
 from test_historian_summary import ANA, REFERENCES, caller, reply, summary
 from test_runtime_binding_connections import Store, runtime_for
 from turn_publication_fakes import publication_case
@@ -23,10 +25,16 @@ from backend_logic.llm.call.contracts import CallError
 from backend_logic.llm.estimate.contracts import EstimatedTokens
 from backend_logic.runtime.config.application.contracts import RecentTurnCount
 from backend_logic.runtime.config.providers.contracts import TokenCount
+from backend_logic.sessions.compaction.prepare.assemble import run as assembling
 from backend_logic.sessions.compaction.prepare.assemble.contracts import (
+    Assembled,
     Before,
     Binding,
     Draft,
+    HistoryEncoder,
+)
+from backend_logic.sessions.compaction.prepare.assemble.contracts import (
+    Input as AssembleInput,
 )
 from backend_logic.sessions.compaction.prepare.contracts import Report, Trigger
 from backend_logic.sessions.compaction.prepare.preparation import run as preparing
@@ -35,7 +43,6 @@ from backend_logic.sessions.compaction.prepare.progress.contracts import Event
 from backend_logic.sessions.compaction.prepare.progress.emitter import Emitter
 from backend_logic.sessions.compaction.prepare.retention.contracts import Pressure
 from backend_logic.sessions.state.contracts import SessionId
-from backend_logic.sessions.state.extensions import PluginDocuments
 from backend_logic.sessions.state.history import HistoryRecord, InputHistory
 from backend_logic.world.characters.contracts import ActorId
 
@@ -72,11 +79,7 @@ def initial(
         SessionId("binding-session"),
         None,
         Binding("c000001", None, trigger, CREATED, 7, 0),
-        Before(
-            source if source is not None else history(10),
-            "OLD",
-            PluginDocuments(deepcopy(PLUGINS)),
-        ),
+        Before(source if source is not None else history(10), "OLD"),
         "",
         REFERENCES,
         RecentTurnCount(keep),
@@ -84,10 +87,6 @@ def initial(
         TokenCount(8192),
         TokenCount(300),
     )
-
-
-async def identity(draft: Draft) -> Draft:
-    return draft
 
 
 def ok(received: list[httpx.Request]) -> httpx.MockTransport:
@@ -105,7 +104,6 @@ async def test_compaction_runs_the_whole_chain_and_stops_at_before_commit(tmp_pa
         out = await preparing.run(
             initial(),
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=identity,
             encode=encode,
             emitter=Emitter("c000001", sink),
         )
@@ -146,7 +144,6 @@ async def test_the_model_sees_only_the_evicted_public_turns(tmp_path: Path) -> N
         await preparing.run(
             initial(source),
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=identity,
             encode=encode,
             emitter=Emitter("c000001", None),
         )
@@ -173,7 +170,6 @@ async def test_an_eviction_without_public_history_keeps_the_summary_with_zero_un
         out = await preparing.run(
             initial(source),
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=identity,
             encode=encode,
             emitter=Emitter("c000001", sink),
         )
@@ -193,7 +189,6 @@ async def test_small_history_is_skipped_without_a_request(tmp_path: Path) -> Non
         out = await preparing.run(
             initial(history(3), keep=200),
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=identity,
             encode=encode,
             emitter=Emitter("c000001", sink),
         )
@@ -218,7 +213,6 @@ async def test_automatic_pressure_shrinks_the_window_and_reports_the_measurement
         out = await preparing.run(
             initial(trigger="automatic", keep=200, pressure=measured),
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=identity,
             encode=encode,
             emitter=Emitter("c000001", None),
         )
@@ -230,31 +224,37 @@ async def test_automatic_pressure_shrinks_the_window_and_reports_the_measurement
     assert (out.assembled.result.estimated_context, out.assembled.result.threshold) == (120, 100)
 
 
-async def test_before_commit_receives_a_detached_draft_and_may_replace_it(tmp_path: Path) -> None:
+def wrap_assembly(monkeypatch: pytest.MonkeyPatch, change: Callable[[Draft], Draft]) -> list[Draft]:
+    """Install a wrapper at the former compaction.before_commit seam (plugin-seams.md)."""
     seen: list[Draft] = []
+    core = assembling.run
 
-    async def hook(draft: Draft) -> Draft:
-        seen.append(deepcopy(draft))
-        draft.plugins.by_plugin["alpha"] = "touched"
-        return Draft(draft.history, "HOOKED", PluginDocuments({"gamma": "new"}))
+    def wrapped(initial: AssembleInput, *, encode: HistoryEncoder) -> Assembled:
+        seen.append(deepcopy(initial.draft))
+        return core(replace(initial, draft=change(initial.draft)), encode=encode)
 
+    monkeypatch.setattr(assembling, "run", wrapped)
+    return seen
+
+
+async def test_assembly_seam_receives_the_draft_and_may_replace_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = wrap_assembly(monkeypatch, lambda draft: Draft(draft.history, "HOOKED"))
     source = initial()
     async with httpx.AsyncClient(transport=ok([])) as client:
         out = await preparing.run(
             source,
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=hook,
             encode=encode,
             emitter=Emitter("c000001", None),
         )
     assert isinstance(out, Prepared)
     assert seen[0].story_summary == "The tavern opens."
     assert [item.turn_number for item in seen[0].history.inputs] == [6, 7, 8, 9, 10]
-    assert seen[0].plugins.by_plugin == PLUGINS
-    assert source.before.plugins.by_plugin == PLUGINS
+    assert source.before.story_summary == "OLD"
     assert out.assembled.state.story_summary == "HOOKED"
-    assert out.assembled.state.plugin_state.by_plugin == {"gamma": "new"}
-    assert len(out.assembled.state.checkpoint.plugin_state_delta) == 3
+    assert out.assembled.state.checkpoint.before_story_summary == "OLD"
 
 
 async def test_a_failed_model_call_reports_failed_and_reraises(tmp_path: Path) -> None:
@@ -267,7 +267,6 @@ async def test_a_failed_model_call_reports_failed_and_reraises(tmp_path: Path) -
             await preparing.run(
                 initial(),
                 call=caller(runtime_for(Store(tmp_path), client), sleeps),
-                before_commit=identity,
                 encode=encode,
                 emitter=Emitter("c000001", sink),
             )
@@ -275,19 +274,19 @@ async def test_a_failed_model_call_reports_failed_and_reraises(tmp_path: Path) -
     assert sink.events[-1].error_type == "CallError"
 
 
-async def test_a_failing_before_commit_reports_failed_after_the_model_unit(
-    tmp_path: Path,
+async def test_a_failing_assembly_wrapper_reports_failed_after_the_model_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def broken(draft: Draft) -> Draft:
+    def broken(draft: Draft) -> Draft:
         raise RuntimeError("plugin says: secret summary")
 
+    wrap_assembly(monkeypatch, broken)
     sink = Collector()
     async with httpx.AsyncClient(transport=ok([])) as client:
         with pytest.raises(RuntimeError, match="plugin says"):
             await preparing.run(
                 initial(),
                 call=caller(runtime_for(Store(tmp_path), client), []),
-                before_commit=broken,
                 encode=encode,
                 emitter=Emitter("c000001", sink),
             )
@@ -296,17 +295,16 @@ async def test_a_failing_before_commit_reports_failed_after_the_model_unit(
     assert all("secret" not in repr(item) for item in sink.events)
 
 
-async def test_an_unpublishable_draft_fails_the_preparation(tmp_path: Path) -> None:
-    async def moves_counter(draft: Draft) -> Draft:
-        return Draft(InputHistory(2, []), draft.story_summary, draft.plugins)
-
+async def test_an_unpublishable_draft_fails_the_preparation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrap_assembly(monkeypatch, lambda draft: Draft(InputHistory(2, []), draft.story_summary))
     sink = Collector()
     async with httpx.AsyncClient(transport=ok([])) as client:
         with pytest.raises(ValueError, match="turn number"):
             await preparing.run(
                 initial(),
                 call=caller(runtime_for(Store(tmp_path), client), []),
-                before_commit=moves_counter,
                 encode=encode,
                 emitter=Emitter("c000001", sink),
             )
@@ -328,7 +326,6 @@ async def test_an_unknown_author_fails_before_any_request_but_after_the_announce
             await preparing.run(
                 initial(source),
                 call=caller(runtime_for(Store(tmp_path), client), []),
-                before_commit=identity,
                 encode=encode,
                 emitter=Emitter("c000001", sink),
             )
@@ -340,7 +337,6 @@ async def test_no_sink_means_no_events_and_no_failure(tmp_path: Path) -> None:
         out = await preparing.run(
             initial(),
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=identity,
             encode=encode,
             emitter=Emitter("c000001", None),
         )

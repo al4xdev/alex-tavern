@@ -14,7 +14,7 @@ from copy import deepcopy
 import pytest
 from local_capture_fakes import LocalCase, local_state, physical_case
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.llm.estimate.contracts import EstimatedTokens
 from backend_logic.llm.request.contracts import Message
@@ -129,9 +129,7 @@ async def test_actual_s15_gate(
     async with lock:
         prepared = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(physical_case(case))))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s15-observation",
         )
         draft = drafting.run(DraftInput(prepared, None))
         draft_before = deepcopy(draft)

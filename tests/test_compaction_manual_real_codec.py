@@ -1,6 +1,6 @@
 """Manual compaction with NO codec substitute: real state/history/checkpoint codecs on disk.
 
-Seeds a schema35 document with the real state encoder, compacts through the real run,
+Seeds a schema36 document with the real state encoder, compacts through the real run,
 then reads the published state through the real locked read and the checkpoint through
 the real checkpoint decoder and admission (the hashes must agree end to end).
 """
@@ -8,14 +8,13 @@ the real checkpoint decoder and admission (the hashes must agree end to end).
 from pathlib import Path
 
 import httpx
-from test_compaction_manual import SETTINGS, SID, Collector, Log, clock, keep, session
+from test_compaction_manual import SETTINGS, SID, Collector, Log, clock, session
 from test_historian_summary import caller, summary
 from test_runtime_binding_connections import Store, runtime_for
 
 from backend_logic.sessions.compaction.checkpoint.admit import run as admitting
 from backend_logic.sessions.compaction.checkpoint.admit.contracts import Input as AdmitInput
 from backend_logic.sessions.compaction.checkpoint.wire import decode_checkpoint
-from backend_logic.sessions.compaction.complete.contracts import AfterCommitContext
 from backend_logic.sessions.compaction.manual import run as compacting
 from backend_logic.sessions.compaction.manual.contracts import Input
 from backend_logic.sessions.compaction.prepare.contracts import Compacted
@@ -25,10 +24,6 @@ from backend_logic.sessions.state.history_encode import run as history_encoding
 from backend_logic.sessions.state.read import run as reading
 from backend_logic.storage.files import FileStore
 from backend_logic.storage.locks import LockRegistry
-
-
-async def ignore(context: AfterCommitContext) -> None:
-    return None
 
 
 async def test_real_codecs_publish_a_state_and_checkpoint_that_read_back(tmp_path: Path) -> None:
@@ -44,8 +39,6 @@ async def test_real_codecs_publish_a_state_and_checkpoint_that_read_back(tmp_pat
             store=store,
             locks=locks,
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=keep,
-            after_commit=ignore,
             log=log,
             encode=history_encoding.run,
             clock=clock,

@@ -80,7 +80,6 @@ class Pipe:
         if compacted is not None:
             self.container.state.history = deepcopy(compacted.history)
             self.container.state.story_summary = compacted.story_summary
-            self.container.state.plugin_state = deepcopy(compacted.plugin_state)
             self.container.state.compaction_stack.append(deepcopy(compacted.entry))
         return self
 

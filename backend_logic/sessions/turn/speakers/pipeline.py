@@ -6,16 +6,15 @@ from typing import Literal, Self
 
 from backend_logic.conversation.confidentiality.contracts import Redact, WhisperSecrets
 from backend_logic.conversation.confidentiality.run import run as run_confidentiality
+from backend_logic.roles.character.act import run as acting
 from backend_logic.roles.character.act.contracts import (
-    CharacterOutput,
+    Input as ActInput,
+)
+from backend_logic.roles.character.act.contracts import (
     ModelCall,
     PromptInput,
     WhisperGuardSink,
 )
-from backend_logic.roles.character.act.contracts import (
-    Input as ActInput,
-)
-from backend_logic.roles.character.act.run import run as character_act
 from backend_logic.sessions.state.contracts import SessionState
 from backend_logic.sessions.state.history import HistoryRecord
 from backend_logic.world.characters.contracts import ActorId, Character
@@ -29,8 +28,6 @@ from backend_logic.world.scene.audience.contracts import Input as AudienceInput
 from .container import Container, Stage
 from .contracts import (
     AlignmentImpulseLookup,
-    CharacterCallHook,
-    CharacterOutputHook,
     Input,
     Output,
     PreparePerspective,
@@ -300,8 +297,6 @@ class Pipe:
         call: ModelCall,
         prepare_perspective: PreparePerspective | None = None,
         alignment_impulse: AlignmentImpulseLookup | None = None,
-        character_call_hook: CharacterCallHook | None = None,
-        character_output_hook: CharacterOutputHook | None = None,
         on_whisper_guard: WhisperGuardSink | None = None,
     ) -> Self:
         self._require("admitted")
@@ -393,18 +388,7 @@ class Pipe:
                 whisper_exposed=whisper_exposed,
             )
 
-            async def inner(bound_input: ActInput = act_input) -> CharacterOutput:
-                return await character_act(
-                    bound_input, call=call, on_whisper_guard=on_whisper_guard
-                )
-
-            if character_call_hook is not None:
-                out = await character_call_hook(inner, state, speaker, initial.step)
-            else:
-                out = await inner()
-
-            if character_output_hook is not None:
-                out = await character_output_hook(out, state, speaker, initial.step)
+            out = await acting.run(act_input, call=call, on_whisper_guard=on_whisper_guard)
 
             active_records = state.history.inputs[-1].records
             if out.thought:
@@ -538,7 +522,7 @@ class Pipe:
                     turn_number=initial.step,
                     whisper_exposed=None,
                 )
-                out = await character_act(act_input, call=call, on_whisper_guard=on_whisper_guard)
+                out = await acting.run(act_input, call=call, on_whisper_guard=on_whisper_guard)
                 return out.speech or ""
 
             routed = await asyncio.gather(

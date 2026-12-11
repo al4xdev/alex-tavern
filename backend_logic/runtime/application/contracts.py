@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from _thread import RLock
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -49,7 +47,7 @@ class ModelBinding:
     """Detached operation defaults with borrowed lifetime-stable client/provider/sink identities.
 
     Capture at operation entry, BEFORE waiting for a session lock. Pass the same binding
-    into that operation's hook model context; never re-read the current host there.
+    through that operation's model calls; never re-read the current pointer there.
     No GameState, permission, session-lock, agency or privacy authority is implied.
     """
 
@@ -71,35 +69,13 @@ class EvidenceFactory(Protocol):
     def bind(self, *, store: FileStore, locks: LockRegistry) -> Sink: ...
 
 
-class Plugins(Protocol):
-    """Trusted lifecycle port, NOT an implemented plugin loader or a sandbox.
-
-    Boot owns partial setup; cleanup returns final ready membership AFTER its callbacks,
-    not a pre-await snapshot. Failure does not roll back provider-object/plugin effects.
-    shutdown must handle partial boot. No
-    host/model operation context exists during boot or failed-setup cleanup. HTTP
-    routers are mounted by the frontend after this owner binds host, before traffic.
-    """
-
-    def boot(self, initial: Registry) -> None: ...
-    async def cleanup_failed_setups(self) -> Registry: ...
-    def bind_host(self, runtime: RuntimeState) -> None: ...
-    async def shutdown(self) -> None: ...
-
-
-class PluginFactory(Protocol):
-    """Construct only after Experience bootstrap; constructor owns any failure before return."""
-
-    def create(self, *, store: FileStore, locks: LockRegistry) -> Plugins: ...
-
-
 @dataclass(repr=False)
 class RuntimeState:
     """One runtime owner; no process-wide mutable session or Runner compatibility object.
 
     Configuration reads/replacement share config_lock. Operations capture ModelBinding
-    rather than holding the mutable current pointer. Store/session locks/client/plugins
-    survive config replacement. Resolve session IDs under their own transaction locks.
+    rather than holding the mutable current pointer. Store/session locks/client survive
+    config replacement. Resolve session IDs under their own transaction locks.
     """
 
     paths: RuntimePaths
@@ -108,7 +84,6 @@ class RuntimeState:
     config_lock: RLock
     current: ConfigurationBinding
     client: httpx.AsyncClient
-    plugins: Plugins
     sink: Sink
     lifetime: Lifetime = field(default_factory=Lifetime)
 

@@ -10,6 +10,6 @@ class Container:
     response_confirmed: bool = False
     routing: Routing | None = None
     submitted_observed: bool = False
-    filtered: InputTexts | None = None
+    transformed: InputTexts | None = None
     output: ResolvedInput | None = None
     effective_observed: bool = False

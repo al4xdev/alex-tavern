@@ -60,22 +60,6 @@ class SyntheticError(RuntimeError):
     pass
 
 
-class Plugins:
-    """Already acquired owner; capture/configure/model must not repeat its lifecycle."""
-
-    def boot(self, initial: Registry) -> None:
-        raise AssertionError("Binding cannot boot plugins")
-
-    async def cleanup_failed_setups(self) -> Registry:
-        raise AssertionError("Binding cannot run setup cleanup")
-
-    def bind_host(self, runtime: RuntimeState) -> None:
-        raise AssertionError("Configuration replacement cannot rebind host")
-
-    async def shutdown(self) -> None:
-        raise AssertionError("Borrowers cannot shut down plugins")
-
-
 class Sink:
     def __init__(self) -> None:
         self.records: list[SanitizedRecord] = []
@@ -124,7 +108,6 @@ def runtime_for(store: Store, client: httpx.AsyncClient, *, persisted: bool = Tr
         lock,
         ConfigurationBinding(stored, select_active(stored), registry),
         client,
-        Plugins(),
         Sink(),
     )
 

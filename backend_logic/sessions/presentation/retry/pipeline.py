@@ -1,7 +1,6 @@
 from collections.abc import Callable
 from typing import Self
 
-from backend_logic.presentation.contracts import OutputFilter
 from backend_logic.storage.files import FileStore
 from backend_logic.storage.wire import Fields
 
@@ -70,9 +69,7 @@ class Pipe:
         self.container.stage = "verified"
         return self
 
-    async def present(
-        self, *, store: FileStore, output_filter: OutputFilter, new_operation_id: Callable[[], str]
-    ) -> Self:
+    async def present(self, *, store: FileStore, new_operation_id: Callable[[], str]) -> Self:
         self._require("verified")
         initial, state, payload = (
             self.container.input,
@@ -90,7 +87,6 @@ class Pipe:
                 operation_id=initial.operation_id,
             ),
             store=store,
-            output_filter=output_filter,
             new_operation_id=new_operation_id,
         )
         self.container.stage = "presented"

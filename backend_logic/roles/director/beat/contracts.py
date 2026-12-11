@@ -9,7 +9,6 @@ from backend_logic.runtime.config.providers.contracts import TokenCount
 from backend_logic.runtime.model.contracts import Input as ModelInput
 from backend_logic.sessions.state.contracts import SessionId
 from backend_logic.sessions.state.history import InputHistory
-from backend_logic.storage.files import JsonValue
 from backend_logic.world.characters.contracts import ActorId, Character
 from backend_logic.world.direction.contracts import Direction
 from backend_logic.world.fronts.contracts import FrontState
@@ -54,9 +53,6 @@ class Input:
     local_context: LocalContext | None = None
     direction: Direction | None = None
     front_state: FrontState = field(default_factory=lambda: FrontState(0, [], [], [], None))
-    extra_context: tuple[str, ...] = ()
-    extra_schema_properties: dict[str, JsonValue] = field(default_factory=dict)
-    extra_schema_required: tuple[str, ...] = ()
     front_id: str | None = None
 
 
@@ -142,4 +138,3 @@ class DirectorBeatProposal:
     time_skip_summary: str
     manifested_event_index: int | None
     blocking: dict[ActorId, str]
-    extensions: dict[str, JsonValue]

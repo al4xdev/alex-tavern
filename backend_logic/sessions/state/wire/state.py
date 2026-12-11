@@ -1,16 +1,16 @@
-"""The whole schema35 session document, keys in the Source GameState field order.
+"""The whole schema36 session document, keys in the Source GameState field order.
 
 Top-level keys (tests/session_state_fakes.py): session_id, characters, player, scene,
-history, created_at, narrator_directives, story_summary, revision, plugin_state,
-compaction_stack, character_preset_ids, scenario_source_id, presence_edit_stack,
-character_perspectives, turns_since_injected_event, roteiro, narrative_tick,
-watcher_quiet_turns, watcher_last_intervention_tick, watcher_silence_spent, dispositions,
-durable_state, front_state, schema_version.
+history, created_at, narrator_directives, story_summary, revision, compaction_stack,
+character_preset_ids, scenario_source_id, presence_edit_stack, character_perspectives,
+turns_since_injected_event, roteiro, narrative_tick, watcher_quiet_turns,
+watcher_last_intervention_tick, watcher_silence_spent, dispositions, durable_state,
+front_state, schema_version.
 
 Divergences (S20 case 5): unknown top-level keys are refused (the Source ignored them),
-`revision`/`narrative_tick` must be JSON integers (no `int()`), `plugin_state` must be an
-object of plugin namespaces (the Source deep-copied any value). The schema version is
-checked first, so an incompatible document never reaches field decoding.
+`revision`/`narrative_tick` must be JSON integers (no `int()`), and the Source
+`plugin_state` key is gone (schema36), so a document carrying it is refused. The schema
+version is checked first, so an incompatible document never reaches field decoding.
 """
 
 from backend_logic.catalog.presets.contracts import PresetName
@@ -28,11 +28,9 @@ from .fronts import decode_front_state, encode_front_state
 from .history import (
     decode_compaction_entry,
     decode_history,
-    decode_plugins,
     decode_presence_edits,
     encode_compaction_entry,
     encode_history,
-    encode_plugins,
     encode_presence_edit,
 )
 from .perspective import (
@@ -54,7 +52,6 @@ STATE = (
     "narrator_directives",
     "story_summary",
     "revision",
-    "plugin_state",
     "compaction_stack",
     "character_preset_ids",
     "scenario_source_id",
@@ -91,7 +88,6 @@ def decode_state(value: JsonValue, path: str) -> SessionState:
         narrator_directives=fields.string("narrator_directives"),
         story_summary=fields.string("story_summary"),
         revision=fields.integer("revision"),
-        plugin_state=decode_plugins(fields.value("plugin_state"), fields.at("plugin_state")),
         compaction_stack=[
             decode_compaction_entry(item, f"{fields.at('compaction_stack')}[{index}]")
             for index, item in enumerate(fields.array("compaction_stack"))
@@ -137,7 +133,6 @@ def encode_state(value: SessionState) -> Wire:
         "narrator_directives": value.narrator_directives,
         "story_summary": value.story_summary,
         "revision": value.revision,
-        "plugin_state": encode_plugins(value.plugin_state),
         "compaction_stack": [encode_compaction_entry(item) for item in value.compaction_stack],
         "character_preset_ids": {
             str(key): name for key, name in value.character_preset_ids.items()

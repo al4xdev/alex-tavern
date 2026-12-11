@@ -7,7 +7,7 @@ from typing import Literal, Self
 import pytest
 from local_capture_fakes import LocalCase, local_state, observed_owner, physical_case
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.prompts.system import run as rendering
 from backend_logic.roles.director.prompts.system.contracts import Input
@@ -107,9 +107,7 @@ async def test_connected_system_prefix(
         checked = checking.run(submission(baseline(physical_case(case))))
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s8-rehearsal",
         )
         draft = drafting.run(DraftInput(prepared, None))
         draft_before = deepcopy(draft)
@@ -211,9 +209,7 @@ async def test_upper_child_failure_preserves_draft_and_stops(
             PrepareInput(
                 state, checking.run(submission(baseline(physical_case("populated-control"))))
             ),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s8-failure",
         )
         draft = drafting.run(DraftInput(prepared, None))
         draft_before = deepcopy(draft)

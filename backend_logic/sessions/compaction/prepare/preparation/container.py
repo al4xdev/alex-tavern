@@ -10,7 +10,7 @@ from .contracts import Input, Output
 @dataclass
 class Container:
     stage: Literal[
-        "empty", "skipped", "retained", "announced", "summarized", "drafted", "hooked", "assembled"
+        "empty", "skipped", "retained", "announced", "summarized", "drafted", "assembled"
     ] = "empty"
     input: Input | None = None
     emitter: Emitter | None = None

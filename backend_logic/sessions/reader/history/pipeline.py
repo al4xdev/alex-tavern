@@ -1,9 +1,7 @@
-from collections.abc import Callable
 from copy import deepcopy
 from typing import Self
 
 from backend_logic.conversation.contracts import BoundaryError
-from backend_logic.presentation.contracts import OutputContext, OutputFilter, OutputTexts
 from backend_logic.storage.files import FileStore
 
 from ...errors import SessionNotFoundError
@@ -15,6 +13,7 @@ from ..project.history.contracts import Input as HistoryInput
 from ..project.scope import run as scoping
 from .container import Container, Stage
 from .contracts import Input
+from .present import run as presenting
 
 
 class Pipe:
@@ -45,65 +44,32 @@ class Pipe:
         self.container.stage = "loaded"
         return self
 
-    def project_and_select(self) -> Self:
+    def project(self) -> Self:
         self._require("loaded")
         initial, state = self.container.input, self.container.state
         if initial is None or state is None:
-            raise RuntimeError("Reader history selection requires loaded state")
+            raise RuntimeError("Reader history projection requires loaded state")
         scope = scoping.run(ProjectionInput(state, state.control.controlled_character_id))
         rows = project_history.run(HistoryInput(state.history, scope))[-initial.limit :]
         self.container.rows = deepcopy(rows)
-        self.container.selected = OutputTexts(
-            "history",
-            scope.viewer.routing_id,
-            {f"{index}/content": row.content for index, row in enumerate(rows)},
-        )
-        self.container.stage = "selected"
+        self.container.stage = "projected"
         return self
 
-    async def transform(
-        self, *, output_filter: OutputFilter, new_operation_id: Callable[[], str]
-    ) -> Self:
-        self._require("selected")
-        state, selected = self.container.state, self.container.selected
-        if state is None or selected is None:
-            raise RuntimeError("Reader history transformation requires selected texts")
+    async def present(self) -> Self:
+        self._require("projected")
+        rows = self.container.rows
+        if rows is None:
+            raise RuntimeError("Reader history presentation requires projected rows")
         try:
-            self.container.transformed = await output_filter.filter(
-                deepcopy(selected),
-                context=OutputContext(
-                    state,
-                    max(1, state.history.current_turn_number),
-                    new_operation_id(),
-                ),
-            )
+            self.container.output = await presenting.run(rows)
         except Exception as error:
+            # Source history reads are not retained operations; cancellation is not Exception.
             raise BoundaryError("output", "history", operation_id=None, committed=False) from error
-        self.container.stage = "transformed"
-        return self
-
-    def render(self) -> Self:
-        self._require("transformed")
-        rows, selected, transformed = (
-            self.container.rows,
-            self.container.selected,
-            self.container.transformed,
-        )
-        if rows is None or selected is None or transformed is None:
-            raise RuntimeError("Reader history rendering requires transformation and baseline")
-        try:
-            selected.validate_transform(transformed)
-            rendered = deepcopy(rows)
-            for index, row in enumerate(rendered):
-                row.content = transformed.texts[f"{index}/content"]
-        except Exception as error:
-            raise BoundaryError("output", "history", operation_id=None, committed=False) from error
-        self.container.output = rendered
-        self.container.stage = "rendered"
+        self.container.stage = "presented"
         return self
 
     def materialize(self) -> list[ReaderHistory]:
-        self._require("rendered")
+        self._require("presented")
         if self.container.output is None:
-            raise RuntimeError("Reader history has not completed rendering")
+            raise RuntimeError("Reader history has not completed presentation")
         return self.container.output

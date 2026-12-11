@@ -18,7 +18,7 @@ from ..retention import run as retaining
 from ..retention.contracts import Input as RetentionInput
 from ..retention.contracts import Retained
 from .container import Container
-from .contracts import BeforeCommit, Input, Output, Prepared
+from .contracts import Input, Output, Prepared
 
 
 def _events(partition: Partition) -> tuple[Event, ...]:
@@ -140,37 +140,30 @@ class Pipe:
         return self
 
     def draft(self) -> Self:
-        """Require summarized; the draft starts as the kept suffix, detached by copy."""
+        """Require summarized; the draft is the kept suffix, detached by copy.
+
+        The `before_commit` progress event stays: it is the Source SSE stage between the
+        summary and the checkpoint (runner.py 3468) that the reader UI shows.
+        """
         initial, partition = self.container.input, self.container.partition
-        summary = self.container.summary
+        summary, emitter = self.container.summary, self.container.emitter
         if self.container.stage != "summarized" or initial is None or partition is None:
             raise RuntimeError("Draft requires a summary")
-        if summary is None:
+        if summary is None or emitter is None:
             raise RuntimeError("Draft requires a summary")
-        self.container.draft = Draft(
-            deepcopy(partition.kept), summary, deepcopy(initial.before.plugins)
-        )
+        self.container.draft = Draft(deepcopy(partition.kept), summary)
+        emitter.emit("before_commit", self.container.completed_units, self.container.total_units)
         self.container.stage = "drafted"
         return self
 
-    async def before_commit(self, hook: BeforeCommit) -> Self:
-        """Require drafted; announce `before_commit`, then let the step replace the draft."""
-        emitter, draft = self.container.emitter, self.container.draft
-        if self.container.stage != "drafted" or emitter is None or draft is None:
-            raise RuntimeError("Before-commit requires a draft")
-        emitter.emit("before_commit", self.container.completed_units, self.container.total_units)
-        self.container.draft = await hook(deepcopy(draft))
-        self.container.stage = "hooked"
-        return self
-
     def assemble(self, encode: HistoryEncoder) -> Self:
-        """Require hooked; checkpoint, entry and result, or a refusal of an unpublishable draft."""
+        """Require drafted; checkpoint, entry and result, or a refusal of an unpublishable draft."""
         initial, partition = self.container.input, self.container.partition
         draft = self.container.draft
-        if self.container.stage != "hooked" or initial is None or partition is None:
-            raise RuntimeError("Assembly requires a hooked draft")
+        if self.container.stage != "drafted" or initial is None or partition is None:
+            raise RuntimeError("Assembly requires a draft")
         if draft is None:
-            raise RuntimeError("Assembly requires a hooked draft")
+            raise RuntimeError("Assembly requires a draft")
         self.container.output = Prepared(
             assembling.run(
                 AssembleInput(

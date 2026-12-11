@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "clean-writing",
+  "name": "Clean Writing",
+  "description": "Grammar correction that preserves the character's language, meaning, and voice.",
+  "image": "assets/clean-writing.gif",
+  "plugins": [
+    {
+      "id": "dev.alex-tavern.grammar-tools",
+      "version": null,
+      "config": {}
+    }
+  ]
+}

@@ -3,5 +3,14 @@ from .pipeline import Pipe
 
 
 def run(initial: Input) -> Output:
-    """Resolve deterministic plugin load order respecting dependencies and Experience edges."""
-    return Pipe.get(initial).validate_constraints().topological_sort().materialize()
+    """Exclude unsatisfiable plugins with a reason; order the rest deterministically."""
+    # fmt: off
+    return (
+        Pipe.get(initial)
+            .check_requirements()
+                .exclude_cycles()
+                    .add_order_hints()
+                        .sort()
+            .materialize()
+    )
+    # fmt: on

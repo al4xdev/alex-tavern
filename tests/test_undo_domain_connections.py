@@ -15,7 +15,6 @@ from turn_publication_fakes import publication_case
 
 from backend_logic.catalog.presets.contracts import PresetName
 from backend_logic.sessions.state.contracts import ControlOwnership
-from backend_logic.sessions.state.extensions import PluginDocuments
 from backend_logic.sessions.state.history import (
     CompactionEntry,
     InputHistory,
@@ -55,7 +54,6 @@ def test_complete_snapshot_preserves_later_identity_and_detaches_every_domain(
     )
     before.bodies[absent] = Body("Removed actor", "sailor", "uniform")
     before.moods[absent] = "hopeful"
-    before.plugins = PluginDocuments({"fixture": {"notes": ["before"]}})
     before.perspectives = {
         actor: Perspective(0, 0, {absent: PersonView("Bia", "sailor", 0)}, ["memory"], "old", 0)
     }
@@ -127,7 +125,6 @@ def test_complete_snapshot_preserves_later_identity_and_detaches_every_domain(
         },
         history=InputHistory(0, []),
         scene=deepcopy(before.scene),
-        plugin_state=deepcopy(before.plugins),
         character_perspectives=deepcopy(before.perspectives),
         dispositions=deepcopy(before.dispositions),
         durable_state=deepcopy(before.durable_state),
@@ -153,11 +150,7 @@ def test_complete_snapshot_preserves_later_identity_and_detaches_every_domain(
     restored.scene.physical_facts["bell"] = "ringing"
     restored.scene.positions[actor] = "pier"
     restored.scene.present_characters.clear()
-    plugin = restored.plugin_state.by_plugin["fixture"]
-    assert isinstance(plugin, dict)
-    notes = plugin["notes"]
-    assert isinstance(notes, list)
-    notes.append("changed")
+    restored.character_perspectives[actor].recent_memory.append("changed")
     restored.character_perspectives[actor].people[absent].reference = "changed"
     restored.character_perspectives[actor].recent_memory.append("changed")
     restored.dispositions.per_dyad[actor][absent]["trust"].value = 0.8
@@ -228,9 +221,6 @@ def test_automatic_checkpoint_and_real_domain_restore_compose(
     assert (result.removed_turn_number, result.removed_records) == (3, 0 if recordless else 2)
     assert initial == unchanged
     result.candidate.history.inputs[0].before.scene.location = "detached"
-    plugin = result.candidate.plugin_state.by_plugin["fixture"]
-    assert isinstance(plugin, dict)
-    plugin["note"] = "detached"
     result.candidate.watcher.quiet_turns = 50
     assert initial == unchanged
 

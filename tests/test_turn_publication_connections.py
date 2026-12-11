@@ -200,7 +200,7 @@ def test_real_state_codec_publishes_and_terminal_cannot_claim_publication(
     store = RecordingStore(tmp_path)
     with pytest.raises(RuntimeError, match="bound candidate"):
         Pipe.get(fixture.initial).publish(store=store)
-    # No codec substitute: the schema35 record codec writes, the decoder reads it back.
+    # No codec substitute: the schema36 record codec writes, the decoder reads it back.
     out = publishing.run(fixture.initial, store=store)
     assert out.report.phase == "materialize"
     assert store.writes == ["sessions/pub/state.json"]

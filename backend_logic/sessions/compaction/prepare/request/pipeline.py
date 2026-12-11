@@ -52,11 +52,7 @@ class Pipe:
         if initial is None or self.container.binding is None:
             raise RuntimeError("Compaction snapshot requires a binding")
         initial.state.history.validate()
-        self.container.before = Before(
-            deepcopy(initial.state.history),
-            initial.state.story_summary,
-            deepcopy(initial.state.plugin_state),
-        )
+        self.container.before = Before(deepcopy(initial.state.history), initial.state.story_summary)
         return self
 
     def reference(self) -> Self:

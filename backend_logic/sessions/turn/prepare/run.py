@@ -1,6 +1,4 @@
-from collections.abc import Callable
-
-from ..input.contracts import InputFilter, InputObserver
+from ..input.contracts import InputObserver
 from .contracts import Input, PreparedInput
 from .pipeline import Pipe
 
@@ -8,20 +6,16 @@ from .pipeline import Pipe
 async def run(
     initial: Input,
     *,
-    input_filter: InputFilter,
     observer: InputObserver,
-    new_operation_id: Callable[[], str],
 ) -> PreparedInput:
     """Caller keeps the session lock through the future whole-input operation.
 
     Raw check/load preceded this child. No lock handoff, state write, compaction,
-    narrative generation or acceptance here. Private hook mutations stay isolated.
+    narrative generation or acceptance here.
     """
     # fmt: off
     pipe = Pipe.get(initial).isolate()
-    await pipe.resolve_input(
-        input_filter=input_filter, observer=observer, new_operation_id=new_operation_id,
-    )
+    await pipe.resolve_input(observer=observer)
     return (
         pipe.capture_anchor()
             .collect_records()

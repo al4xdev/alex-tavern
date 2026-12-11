@@ -7,7 +7,7 @@ from backend_logic.world.characters.contracts import ActorId
 
 from .contracts import Input
 
-type Stage = Literal["empty", "loaded", "suggested", "filtered", "presented"]
+type Stage = Literal["empty", "loaded", "suggested", "presented"]
 
 
 @dataclass(repr=False)

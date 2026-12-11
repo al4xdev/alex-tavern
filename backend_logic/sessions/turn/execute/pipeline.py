@@ -7,7 +7,6 @@ from time import perf_counter
 from typing import Literal, Self
 from uuid import uuid4
 
-from backend_logic.presentation.contracts import OutputContext, OutputFilter, OutputTexts
 from backend_logic.roles.alignment.impulse import run as alignment_impulse
 from backend_logic.roles.alignment.impulse.contracts import Input as AlignmentInput
 from backend_logic.roles.character.act.contracts import ModelCall
@@ -41,11 +40,7 @@ from backend_logic.sessions.compaction.complete.contracts import (
     Input as CompactionCompleteInput,
 )
 from backend_logic.sessions.compaction.contracts import Clock
-from backend_logic.sessions.compaction.prepare.assemble.contracts import Draft as CompactionDraft
 from backend_logic.sessions.compaction.prepare.contracts import Report
-from backend_logic.sessions.compaction.prepare.preparation.contracts import (
-    BeforeCommit as CompactionBeforeCommit,
-)
 from backend_logic.sessions.compaction.prepare.preparation.contracts import Prepared
 from backend_logic.sessions.compaction.prepare.progress.emitter import Emitter
 from backend_logic.sessions.compaction.prepare.request.contracts import (
@@ -58,19 +53,20 @@ from backend_logic.sessions.state.history_encode.run import run as history_encod
 from backend_logic.sessions.state.load import run as loading
 from backend_logic.sessions.turn.beat import run as beating
 from backend_logic.sessions.turn.beat.contracts import Input as BeatInput
+from backend_logic.sessions.turn.candidate import run as settling_candidate
 from backend_logic.sessions.turn.canon import run as applying_canon
 from backend_logic.sessions.turn.canon.contracts import ApplyCanon, ApplyTimeSkip
+from backend_logic.sessions.turn.committed import run as observing_commit
 from backend_logic.sessions.turn.draft import run as drafting
 from backend_logic.sessions.turn.draft.contracts import Input as DraftInput
 from backend_logic.sessions.turn.input.check import run as checking
 from backend_logic.sessions.turn.input.contracts import (
     EffectiveObservation,
-    InputContext,
-    InputFilter,
     InputObserver,
-    InputTexts,
     SubmittedObservation,
 )
+from backend_logic.sessions.turn.moods import run as settling_moods
+from backend_logic.sessions.turn.moods.contracts import Input as MoodsInput
 from backend_logic.sessions.turn.narration import run as narrating
 from backend_logic.sessions.turn.narration.contracts import Input as NarrationInput
 from backend_logic.sessions.turn.physical_admit import run as admitting_physical
@@ -115,27 +111,11 @@ from .contracts import (
     DriveSchedulerRecord,
     EffectiveInputView,
     Input,
-    TurnHooks,
     TurnResult,
     TurnSinks,
     UnansweredPlayerRecord,
     WitnessClampRecord,
 )
-
-
-class _PassThroughInputFilter:
-    async def filter(self, initial: InputTexts, *, context: InputContext) -> InputTexts:
-        return initial
-
-
-class _PassThroughCompactionBeforeCommit:
-    async def __call__(self, draft: CompactionDraft) -> CompactionDraft:
-        return draft
-
-
-class _PassThroughOutputFilter:
-    async def filter(self, initial: OutputTexts, *, context: OutputContext) -> OutputTexts:
-        return initial
 
 
 class _NoopInputObserver:
@@ -299,9 +279,7 @@ class Pipe:
         self,
         *,
         store: FileStore,
-        input_filter: InputFilter | None,
         observer: InputObserver | None,
-        new_operation_id: Callable[[], str],
     ) -> Self:
         self._require("checked")
         initial, checked = self.container.input, self.container.checked
@@ -310,14 +288,9 @@ class Pipe:
         state = loading.run(initial.session_id, store=store).state
         if state is None:
             raise SessionNotFoundError(initial.session_id)
-        active_filter: InputFilter = (
-            input_filter if input_filter is not None else _PassThroughInputFilter()
-        )
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=active_filter,
             observer=observer if observer is not None else _NoopInputObserver(),
-            new_operation_id=new_operation_id,
         )
         self.container.prepared = prepared
         self.container.uncompacted = state
@@ -332,7 +305,6 @@ class Pipe:
         store: FileStore,
         call: ModelCall,
         clock: Clock,
-        before_commit: CompactionBeforeCommit | None,
         status_log: StatusLog | None,
     ) -> Self:
         self._require("prepared")
@@ -354,16 +326,12 @@ class Pipe:
             settings.context_max,
             settings.summarizer_max_tokens,
         )
-        before_commit_fn: CompactionBeforeCommit = (
-            before_commit if before_commit is not None else _PassThroughCompactionBeforeCommit()
-        )
         status_log_fn: StatusLog = status_log if status_log is not None else _NoopStatusLog()
         preparer = SessionPreparer(
             prepared.before,
             comp_settings,
             store=store,
             call=call,
-            before_commit=before_commit_fn,
             encode=history_encode_run,
             clock=clock,
         )
@@ -387,7 +355,6 @@ class Pipe:
             self.container.compaction_summary = out.assembled.result
             candidate.history = compacted_state.history
             candidate.story_summary = compacted_state.story_summary
-            candidate.plugin_state = compacted_state.plugin_state
             candidate.compaction_stack = [*candidate.compaction_stack, compacted_state.entry]
         elif isinstance(out, Report):
             self.container.compaction_report = out
@@ -524,7 +491,6 @@ class Pipe:
         self,
         *,
         call: ModelCall,
-        hooks: TurnHooks,
         sinks: TurnSinks,
     ) -> Self:
         """Ref `player_turn` bounded autonomous burst (runner.py 991-1449).
@@ -702,10 +668,6 @@ class Pipe:
                         output_tokens=settings.narrator_max_tokens,
                     ),
                     call=call,
-                    on_context=hooks.narrator_context,
-                    on_schema=hooks.narrator_schema,
-                    on_call=hooks.narrator_call,
-                    on_output=hooks.narrator_output,
                 )
                 generation_status = "ok"
             except asyncio.CancelledError:
@@ -985,8 +947,6 @@ class Pipe:
                 call=call,
                 prepare_perspective=prepare_perspective,
                 alignment_impulse=alignment_lookup,
-                character_call_hook=hooks.character_call,
-                character_output_hook=hooks.character_output,
                 on_whisper_guard=sinks.on_whisper_guard,
                 on_speech_drop=sinks.on_speech_drop,
             )
@@ -1034,14 +994,11 @@ class Pipe:
                     continue
                 break
 
-            # Ref _stage_resolution: moods, then the late narrator.result hook.
-            for cid, mood in (proposal.mood_updates or {}).items():
-                if cid in game.characters:
-                    game.characters[cid].mind.current_mood = mood
-            if hooks.narrator_result is not None:
-                game = await hooks.narrator_result(game, proposal, step)
+            # Ref _stage_resolution: moods last; the admitted physical/front state of this
+            # beat must leave that stage unchanged.
+            game = await settling_moods.run(MoodsInput(game, proposal))
             if game.durable_state != protected_physical or game.front_state != protected_fronts:
-                raise ValueError("Late hook mutated admitted physical/front state")
+                raise ValueError("Mood resolution mutated admitted physical/front state")
 
             any_injected = any_injected or injected_event
             clock_advanced = clock_advanced or bool(proposal.time_skip_ticks)
@@ -1139,7 +1096,6 @@ class Pipe:
         *,
         store: FileStore,
         call: ModelCall,
-        hooks: TurnHooks,
         compact_log: CompactLog | None,
     ) -> Self:
         """Ref `_publish_turn`: publish once, only when the input was accepted.
@@ -1185,14 +1141,6 @@ class Pipe:
         protected_fronts = deepcopy(candidate.front_state)
         protected_compactions = deepcopy(candidate.compaction_stack)
 
-        if hooks.turn_before_commit is not None:
-            candidate = await hooks.turn_before_commit(candidate)
-        if (
-            candidate.durable_state != protected_physical
-            or candidate.front_state != protected_fronts
-        ):
-            raise ValueError("Late hook mutated admitted physical/front state")
-
         candidate.turns_since_injected_event = (
             0 if self.container.injected_event else candidate.turns_since_injected_event + 1
         )
@@ -1207,13 +1155,14 @@ class Pipe:
             ),
             call=call,
         )
+        candidate = await settling_candidate.run(candidate)
 
         if (
             candidate.durable_state != protected_physical
             or candidate.front_state != protected_fronts
             or candidate.compaction_stack != protected_compactions
         ):
-            raise ValueError("Late hook or observer mutated admitted protected state")
+            raise ValueError("Observer or pre-commit stage mutated admitted protected state")
 
         before_input_fronts = self.container.before_input_fronts
         if before_input_fronts is None:
@@ -1243,7 +1192,9 @@ class Pipe:
         )
         candidate = publish_out.state
 
-        if comp_prep is not None and hooks.compaction_after_commit is not None:
+        if comp_prep is not None:
+            # Ref runner.py 2842-2843: the automatic compaction completes after the turn's
+            # publication, under the same lock, and is never replayed by a later failure.
             await completing_compaction.run(
                 CompactionCompleteInput(
                     candidate,
@@ -1253,25 +1204,23 @@ class Pipe:
                     comp_prep.total_units,
                 ),
                 log=compact_log if compact_log is not None else _NoopCompactLog(),
-                after_commit=hooks.compaction_after_commit,
                 emitter=Emitter(comp_prep.assembled.state.checkpoint.checkpoint_id, None),
             )
 
-        if hooks.turn_after_commit is not None:
-            await hooks.turn_after_commit(candidate)
-
         self.container.candidate = candidate
+        try:
+            # A detached copy: the seam's changes are never saved or presented.
+            await observing_commit.run(deepcopy(candidate))
+        except BaseException as error:
+            error.add_note("Turn already committed; do not replay it")
+            raise
         self.container.stage = "published"
         return self
 
-    async def present(
-        self,
-        *,
-        output_filter: OutputFilter | None,
-        new_operation_id: Callable[[], str],
-    ) -> Self:
-        """Ref `_present_output(game, "turn", result)` under the turn lock: the reader
-        projection of every beat first, then engine.output on the projected texts."""
+    async def present(self, *, store: FileStore, new_operation_id: Callable[[], str]) -> Self:
+        """Ref `_present_output(game, "turn", result, retain=True)` under the turn lock:
+        the reader projection of every beat first, retained for `presentation.retry`, then
+        the presentation run on the projection."""
         self._require("published")
         prepared, candidate = self.container.prepared, self.container.candidate
         if prepared is None or candidate is None:
@@ -1286,9 +1235,7 @@ class Pipe:
                 self.container.compaction_summary,
                 tuple(move.transformed_fields),
             ),
-            output_filter=output_filter
-            if output_filter is not None
-            else _PassThroughOutputFilter(),
+            store=store,
             new_operation_id=new_operation_id,
         )
         self.container.stage = "presented"

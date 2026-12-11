@@ -5,7 +5,6 @@ from ....state.contracts import SessionState
 from ...contracts import Clock
 from ...prepare.assemble.contracts import HistoryEncoder
 from ...prepare.preparation import run as preparing
-from ...prepare.preparation.contracts import BeforeCommit
 from ...prepare.progress.emitter import Emitter
 from ...prepare.request import run as requesting
 from ...prepare.request.contracts import Automatic, Settings
@@ -29,7 +28,6 @@ class SessionPreparer:
         *,
         store: FileStore,
         call: ModelCall,
-        before_commit: BeforeCommit,
         encode: HistoryEncoder,
         clock: Clock,
     ) -> None:
@@ -37,7 +35,6 @@ class SessionPreparer:
         self.settings = settings
         self.store = store
         self.call = call
-        self.before_commit = before_commit
         self.encode = encode
         self.clock = clock
 
@@ -62,7 +59,6 @@ class SessionPreparer:
         return await preparing.run(
             initial,
             call=self.call,
-            before_commit=self.before_commit,
             encode=self.encode,
             emitter=Emitter(initial.binding.checkpoint_id, None),
         )

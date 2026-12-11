@@ -1,10 +1,14 @@
-"""Real load/projection/presentation runs; finite admission/projection, no SDK/runtime claim."""
+"""Real load/projection/presentation runs; finite admission/projection, no runtime claim.
+
+The presentation stage is the `sessions.reader.present` seam; tests install a stand-in
+wrapper there the way a Plugins 2 wrap would replace its `run`.
+"""
 
 import asyncio
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 import pytest
 from reader_projection_fakes import (
@@ -15,9 +19,9 @@ from reader_projection_fakes import (
 from session_state_fakes import install_decoder
 
 from backend_logic.conversation.contracts import BoundaryError
-from backend_logic.presentation.contracts import OutputContext, OutputTexts
 from backend_logic.sessions.errors import SessionNotFoundError
-from backend_logic.sessions.reader.present.pipeline import Pipe as PresentPipe
+from backend_logic.sessions.reader.contracts import ReaderState
+from backend_logic.sessions.reader.present import run as presenting
 from backend_logic.sessions.reader.project import run as projecting
 from backend_logic.sessions.reader.project.contracts import Input as ProjectionInput
 from backend_logic.sessions.reader.read import run as reading
@@ -28,51 +32,42 @@ from backend_logic.storage.locks import LockRegistry
 from backend_logic.world.characters.contracts import ActorId
 from backend_logic.world.fronts.events.validate.pipeline import Pipe as EventValidationPipe
 
-type Mode = Literal["normal", "mutate_keys", "viewer", "operation", "erase", "fail"]
+type Mode = Literal["normal", "fail"]
 
 
 @dataclass
-class Filter:
+class Present:
     locks: LockRegistry
     mode: Mode = "normal"
     entered: asyncio.Event | None = None
     release: asyncio.Event | None = None
-    calls: list[tuple[OutputTexts, OutputContext]] = field(default_factory=list)
+    calls: list[ReaderState] = field(default_factory=list)
 
-    async def filter(self, initial: OutputTexts, *, context: OutputContext) -> OutputTexts:
-        assert self.locks.session(context.state.session_id).locked()
-        self.calls.append((deepcopy(initial), context))
+    async def run(self, initial: ReaderState) -> ReaderState:
+        assert any(self.locks.session(sid).locked() for sid in ("alpha", "beta"))
+        self.calls.append(deepcopy(initial))
         if self.entered is not None:
             self.entered.set()
         if self.release is not None:
             await self.release.wait()
-        match self.mode:
-            case "mutate_keys":
-                initial.texts.clear()
-                return initial
-            case "viewer":
-                return OutputTexts(initial.operation, ActorId("C2"), initial.texts)
-            case "operation":
-                return OutputTexts("history", initial.viewer_id, initial.texts)
-            case "erase":
-                return OutputTexts(
-                    initial.operation, initial.viewer_id, dict.fromkeys(initial.texts, "")
-                )
-            case "fail":
-                raise RuntimeError("private-provider-error")
-            case "normal":
-                return OutputTexts(
-                    initial.operation,
-                    initial.viewer_id,
-                    {
-                        key: f"shown:{value}" if value.strip() else value
-                        for key, value in initial.texts.items()
-                    },
-                )
+        if self.mode == "fail":
+            raise RuntimeError("private-provider-error")
+        return replace(
+            initial,
+            history=[
+                replace(row, content=f"shown:{row.content}" if row.content.strip() else row.content)
+                for row in initial.history
+            ],
+        )
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> Self:
+        monkeypatch.setattr(presenting, "run", self.run)
+        return self
 
 
-async def test_source_shaped_states_cross_real_runs_and_selected_text_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("finite", [True, False])
+async def test_source_shaped_states_cross_real_runs_and_viewer_projected_presentation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, finite: bool
 ) -> None:
     store, locks = FileStore(tmp_path), LockRegistry()
     alpha, beta = projection_case("alpha", 3, "own-a"), projection_case("beta", 8, "own-b")
@@ -81,21 +76,18 @@ async def test_source_shaped_states_cross_real_runs_and_selected_text_boundary(
             f"sessions/{sample.canonical.state.session_id}/state.json", sample.canonical.document
         )
     install_decoder(monkeypatch, (alpha.canonical, beta.canonical), locks, asyncio.Event())
-    install_projection(monkeypatch, (alpha, beta))
-    transform = Filter(locks)
+    if finite:
+        install_projection(monkeypatch, (alpha, beta))
+    transform = Present(locks).install(monkeypatch)
     result = await reading.run(
         SessionId("alpha"),
         store=store,
         locks=locks,
-        output_filter=transform,
-        new_operation_id=lambda: "operation-alpha",
     )
     other = await reading.run(
         SessionId("beta"),
         store=store,
         locks=locks,
-        output_filter=transform,
-        new_operation_id=lambda: "operation-beta",
     )
     assert result.history[0].content == "shown:own-a"
     assert other.history[0].content == "shown:own-b"
@@ -105,16 +97,10 @@ async def test_source_shaped_states_cross_real_runs_and_selected_text_boundary(
     assert result.actors[1].label == "an unfamiliar person"
     assert result.can_undo and result.compaction_depth == 0
     assert "other-private" not in repr(result) and "Bea" not in repr(result)
-    assert [call.texts for call, _ in transform.calls] == [
-        {"history/0/content": "own-a"},
-        {"history/0/content": "own-b"},
-    ]
-    assert [context.turn_number for _, context in transform.calls] == [2, 2]
-    assert [context.operation_id for _, context in transform.calls] == [
-        "operation-alpha",
-        "operation-beta",
-    ]
-    assert transform.calls[0][1].state.history.inputs[-1].records[0].content == "other-private"
+    # The seam receives exactly the viewer projection, never canonical private rows.
+    assert [call.history[0].content for call in transform.calls] == ["own-a", "own-b"]
+    assert transform.calls[0] == replace(result, history=transform.calls[0].history)
+    assert "other-private" not in repr(transform.calls)
     result.scene.present_characters.clear()
     result.history[0].content = "client edit"
     assert store.read_json("sessions/alpha/state.json") == alpha.canonical.document
@@ -123,23 +109,20 @@ async def test_source_shaped_states_cross_real_runs_and_selected_text_boundary(
     assert not locks.session("alpha").locked()
 
 
-@pytest.mark.parametrize("mode", ["mutate_keys", "viewer", "operation", "erase", "fail"])
-async def test_transform_rejection_does_not_replay_or_publish(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: Mode
+async def test_presentation_failure_does_not_replay_or_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, locks = FileStore(tmp_path), LockRegistry()
     sample = projection_case("alpha", 3, "own")
     store.write_json("sessions/alpha/state.json", sample.canonical.document)
     install_decoder(monkeypatch, (sample.canonical,), locks, asyncio.Event())
     install_projection(monkeypatch, (sample,))
-    transform = Filter(locks, mode)
+    transform = Present(locks, "fail").install(monkeypatch)
     with pytest.raises(BoundaryError) as captured:
         await reading.run(
             SessionId("alpha"),
             store=store,
             locks=locks,
-            output_filter=transform,
-            new_operation_id=lambda: "not-retained",
         )
     error = captured.value
     assert (error.phase, error.operation, error.operation_id, error.committed) == (
@@ -168,15 +151,13 @@ async def test_one_lock_spans_projection_and_async_output_without_nested_acquire
     install_decoder(monkeypatch, (alpha.canonical, beta.canonical), locks, asyncio.Event())
     install_projection(monkeypatch, (alpha, beta))
     entered, release = asyncio.Event(), asyncio.Event()
-    transform = Filter(locks, entered=entered, release=release)
+    Present(locks, entered=entered, release=release).install(monkeypatch)
     async with asyncio.timeout(2):
         task = asyncio.create_task(
             reading.run(
                 SessionId("alpha"),
                 store=store,
                 locks=locks,
-                output_filter=transform,
-                new_operation_id=lambda: "operation",
             )
         )
         await entered.wait()
@@ -204,15 +185,13 @@ async def test_cancellation_in_output_propagates_without_boundary_error_or_retry
     install_decoder(monkeypatch, (sample.canonical,), locks, asyncio.Event())
     install_projection(monkeypatch, (sample,))
     entered, release = asyncio.Event(), asyncio.Event()
-    transform = Filter(locks, entered=entered, release=release)
+    transform = Present(locks, entered=entered, release=release).install(monkeypatch)
     async with asyncio.timeout(2):
         task = asyncio.create_task(
             reading.run(
                 SessionId("alpha"),
                 store=store,
                 locks=locks,
-                output_filter=transform,
-                new_operation_id=lambda: "operation",
             )
         )
         await entered.wait()
@@ -223,29 +202,29 @@ async def test_cancellation_in_output_propagates_without_boundary_error_or_retry
     assert store.read_json("sessions/alpha/state.json") == sample.canonical.document
 
 
-async def test_missing_session_never_projects_or_filters(tmp_path: Path) -> None:
+async def test_missing_session_never_projects_or_presents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store, locks = FileStore(tmp_path), LockRegistry()
-    transform = Filter(locks)
+    transform = Present(locks).install(monkeypatch)
     with pytest.raises(SessionNotFoundError):
         await reading.run(
             SessionId("missing"),
             store=store,
             locks=locks,
-            output_filter=transform,
-            new_operation_id=lambda: "unused",
         )
     assert transform.calls == [] and not (tmp_path / "sessions").exists()
     assert not locks.session("missing").locked()
 
 
-async def test_projection_failure_precedes_filter_and_releases_lock(
+async def test_projection_failure_precedes_presentation_and_releases_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store, locks = FileStore(tmp_path), LockRegistry()
     sample = projection_case("alpha", 3, "own")
     store.write_json("sessions/alpha/state.json", sample.canonical.document)
     install_decoder(monkeypatch, (sample.canonical,), locks, asyncio.Event())
-    transform = Filter(locks)
+    transform = Present(locks).install(monkeypatch)
 
     def refuse(pipe: EventValidationPipe) -> EventValidationPipe:
         assert pipe.container.input is not None
@@ -258,8 +237,6 @@ async def test_projection_failure_precedes_filter_and_releases_lock(
             SessionId("alpha"),
             store=store,
             locks=locks,
-            output_filter=transform,
-            new_operation_id=lambda: "unused",
         )
     assert transform.calls == [] and not locks.session("alpha").locked()
 
@@ -277,40 +254,28 @@ async def test_input_anchor_not_projected_text_controls_undo_and_context(
     store.write_json("sessions/alpha/state.json", fixture.canonical.document)
     install_decoder(monkeypatch, (fixture.canonical,), locks, asyncio.Event())
     install_projection(monkeypatch, (fixture,))
-    transform = Filter(locks)
+    transform = Present(locks).install(monkeypatch)
     result = await reading.run(
         SessionId("alpha"),
         store=store,
         locks=locks,
-        output_filter=transform,
-        new_operation_id=lambda: "no-text",
     )
     assert result.history == []
     assert result.can_undo is (mode != "compacted-empty")
     assert result.events == fixture.occurrences.events
     assert len(transform.calls) == 1
-    texts, context = transform.calls[0]
-    assert texts.texts == {}
-    assert context.turn_number == context.state.history.current_turn_number == 2
-    assert context.state.history.compacted_through == (2 if mode == "compacted-empty" else 0)
+    assert transform.calls[0].history == [] and transform.calls[0].can_undo is result.can_undo
     assert store.read_json("sessions/alpha/state.json") == fixture.canonical.document
     assert not locks.session("alpha").locked()
 
 
-async def test_materialization_requires_render_and_empty_text_stays_empty(
+async def test_core_presentation_is_identity_and_empty_text_stays_empty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sample, locks = projection_case("alpha", 3, "   "), LockRegistry()
+    sample = projection_case("alpha", 3, "   ")
     install_projection(monkeypatch, (sample,))
     projected = projecting.run(ProjectionInput(sample.canonical.state, ActorId("C1")))
-    pipe = PresentPipe.get(projected).select_texts()
-    async with locks.session("alpha"):
-        await pipe.transform(
-            output_filter=Filter(locks),
-            context=OutputContext(sample.canonical.state, 2, "operation"),
-        )
-    with pytest.raises(RuntimeError, match="completed rendering"):
-        pipe.materialize()
-    result = pipe.render().materialize()
+    unchanged = deepcopy(projected)
+    result = await presenting.run(projected)
+    assert result is projected and result == unchanged
     assert result.history[0].content == "   "
-    assert result.events == projected.events

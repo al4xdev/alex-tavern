@@ -5,8 +5,6 @@ from typing import Self
 
 import httpx
 
-from backend_logic.llm.providers.deepseek.definition import Provider as DeepSeek
-from backend_logic.llm.providers.llama_cpp.definition import Provider as Llama
 from backend_logic.storage.files import FileStore
 from backend_logic.storage.locks import LockRegistry
 
@@ -14,9 +12,12 @@ from ..bootstrap.experience.contracts import Installer, Reporter
 from ..bootstrap.experience.run import run as bootstrap_experience
 from ..config.active.run import run as select_active
 from ..config.load.run import run as load_configuration
+from ..providers.builtin import run as builtin_providers
 from ..providers.contracts import Registry
+from ..providers.register import run as registering
+from ..providers.register.contracts import Input as RegisterInput
 from .container import Container
-from .contracts import ConfigurationBinding, EvidenceFactory, Input, PluginFactory, RuntimeState
+from .contracts import ConfigurationBinding, EvidenceFactory, Input, RuntimeState
 
 
 class Pipe:
@@ -47,37 +48,25 @@ class Pipe:
         )
         return self
 
-    def construct_plugins(self, *, factory: PluginFactory) -> Self:
-        if (
-            self.container.experience is None
-            or self.container.store is None
-            or self.container.locks is None
-        ):
-            raise RuntimeError("Plugin construction requires completed Experience bootstrap")
-        self.container.plugins = factory.create(
-            store=self.container.store, locks=self.container.locks
-        )
-        return self
+    def register_providers(self) -> Self:
+        """Register the built-in providers in order, before configuration and client.
 
-    async def boot_plugins(self) -> Self:
-        """Boot fresh ready builtins; retain final registry only AFTER awaited cleanup.
-
-        Preserve Source order; no configuration/client/host yet. If boot or cleanup raises
-        (including cancellation), enclosing lifetime still attempts shutdown on retained
-        plugin instance. No fallback registry, re-boot or rollback of external effects.
+        Each entry goes through `providers.register`, so names are validated and a
+        repeated name replaces in place (Source adapter-dict semantics).
         """
-        plugins = self.container.plugins
-        if plugins is None:
-            raise RuntimeError("Plugin boot requires the constructed owner")
+        if self.container.experience is None:
+            raise RuntimeError("Provider registration requires completed Experience bootstrap")
         if (
             self.container.registry is not None
             or self.container.binding is not None
             or self.container.client is not None
             or self.container.runtime is not None
         ):
-            raise RuntimeError("Plugin boot must precede configuration and client acquisition")
-        plugins.boot(Registry((Llama(), DeepSeek())))
-        self.container.registry = await plugins.cleanup_failed_setups()
+            raise RuntimeError("Provider registration must precede configuration and client")
+        registry = Registry(())
+        for provider in builtin_providers.run():
+            registry = registering.run(RegisterInput(registry, provider))
+        self.container.registry = registry
         return self
 
     def load_configuration(self) -> Self:
@@ -86,7 +75,7 @@ class Pipe:
             or self.container.registry is None
             or self.container.config_lock is None
         ):
-            raise RuntimeError("Configuration load requires booted provider membership")
+            raise RuntimeError("Configuration load requires registered provider membership")
         loaded = load_configuration(
             self.container.store,
             registry=self.container.registry.specifications(),
@@ -102,7 +91,7 @@ class Pipe:
         """Construct exactly once AFTER complete config selection. Default factory has NO base_url.
 
         Factory only creates the owned client, no credential/model I/O or hidden retries.
-        Retain it immediately for cleanup even if later binding/host/frontend mounting fails.
+        Retain it immediately for cleanup even if later binding/frontend mounting fails.
         """
         if self.container.binding is None:
             raise RuntimeError("Client construction requires selected configuration")
@@ -112,16 +101,15 @@ class Pipe:
         return self
 
     def bind_runtime(self, *, evidence: EvidenceFactory) -> Self:
-        """Bind evidence to owned store/locks, construct runtime, then bind plugin host once.
+        """Bind evidence to owned store/locks, then construct the runtime once.
 
-        Retain runtime BEFORE bind_host, so a failing bind still invalidates retained model
-        scopes during teardown. Evidence binding is pure/private, not a durable journal.
-        No HTTP mount, session load, role construction or plugin operation context here.
+        Evidence binding is pure/private, not a durable journal. No HTTP mount, session
+        load or role construction here.
         """
         initial = self.container.input
         store, locks = self.container.store, self.container.locks
         config_lock, binding = self.container.config_lock, self.container.binding
-        client, plugins = self.container.client, self.container.plugins
+        client = self.container.client
         if (
             initial is None
             or store is None
@@ -129,10 +117,9 @@ class Pipe:
             or config_lock is None
             or binding is None
             or client is None
-            or plugins is None
         ):
             raise RuntimeError("Runtime binding requires complete owned resources")
-        if self.container.runtime is not None or self.container.host_bound:
+        if self.container.runtime is not None:
             raise RuntimeError("Application runtime has already been constructed")
         if self.container.sink is not None:
             raise RuntimeError("Application evidence has already been bound")
@@ -144,26 +131,14 @@ class Pipe:
             config_lock=config_lock,
             current=binding,
             client=client,
-            plugins=plugins,
             sink=self.container.sink,
         )
-        plugins.bind_host(self.container.runtime)
-        self.container.host_bound = True
         return self
 
     def materialize(self) -> RuntimeState:
-        if self.container.runtime is None or not self.container.host_bound:
-            raise RuntimeError("Application result requires a bound host")
+        if self.container.runtime is None:
+            raise RuntimeError("Application result requires a constructed runtime")
         return self.container.runtime
-
-    async def close_plugins(self) -> None:
-        """Attempt once if construction returned, including partial boot/bind failures.
-
-        Do not swallow Exception/BaseException or retry shutdown. Client remains available
-        during plugin shutdown; nested finally in run always attempts its own client close.
-        """
-        if self.container.plugins is not None:
-            await self.container.plugins.shutdown()
 
     async def close_client(self) -> None:
         """Invalidate runtime availability before awaiting owned client.aclose, if constructed.

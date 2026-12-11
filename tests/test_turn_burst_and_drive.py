@@ -17,7 +17,7 @@ from test_player_turn_s28e2 import (
     _clock,
     _json_reply,
     _narrator_payload,
-    _new_op,
+    _operation_id,
     _rt_store,
     _schema_name,
     _setup_state,
@@ -107,7 +107,7 @@ async def test_skip_burst_fires_drive_seed_and_stops_when_nothing_is_eligible(
             locks=run.locks,
             call=_caller(runtime_for(_rt_store(tmp_path), client)),
             clock=_clock,
-            new_operation_id=_new_op,
+            new_operation_id=_operation_id,
             sinks=TurnSinks(drive_scheduler=drives, autonomous_burst=bursts, director_stage=stages),
         )
 
@@ -178,7 +178,7 @@ async def test_controlled_actor_audible_speech_is_refused_before_admission(
             locks=run.locks,
             call=_caller(runtime_for(_rt_store(tmp_path), client)),
             clock=_clock,
-            new_operation_id=_new_op,
+            new_operation_id=_operation_id,
             sinks=TurnSinks(on_speech_drop=on_drop),
         )
 
@@ -246,7 +246,7 @@ async def test_character_reply_audience_is_recomputed_from_the_zone_graph(
             locks=run.locks,
             call=_caller(runtime_for(_rt_store(tmp_path), client)),
             clock=_clock,
-            new_operation_id=_new_op,
+            new_operation_id=_operation_id,
         )
 
     records = run.read().history.inputs[-1].records

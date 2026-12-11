@@ -60,7 +60,7 @@ def observed_direction_lines(case: Case) -> tuple[str, ...] | None:
 
 @pytest.mark.parametrize("case", ("no-front", "populated-control", "forced-other", "skip-first"))
 def test_real_planning_matches_frozen_source_strings(case: Case) -> None:
-    initial = Input(source_input_slice(case), None, ())
+    initial = Input(source_input_slice(case), None)
     before = deepcopy(initial)
     actual = planning.run(initial)
     assert actual.decision_context == observed_context(case)

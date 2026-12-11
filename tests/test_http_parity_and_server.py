@@ -127,13 +127,15 @@ async def test_open_app_serves_static_bootstrap_and_secondary_routes(tmp_path: P
 
         plugins_resp = await api.get("/plugins")
         assert plugins_resp.status_code == 200
+        # The original status wire of an unbooted process (test_plugin_routes_* cover more).
         plugins_data = plugins_resp.json()
-        assert set(plugins_data.keys()) >= {"loaded", "failed", "disabled_for_boot"}
+        assert plugins_data["loaded"] == [] and plugins_data["disabled_for_boot"] == {}
+        assert plugins_data["contributions"]["settings"] == []
+        assert isinstance(plugins_data["plugins"], list)
 
         plugin_events_resp = await api.get("/plugins/events")
         assert plugin_events_resp.status_code == 200
-        plugin_events_data = plugin_events_resp.json()
-        assert isinstance(plugin_events_data.get("events"), list)
+        assert isinstance(plugin_events_resp.json(), list)
 
         started = await api.post("/session/start", json=_start_payload(), headers=auth_headers)
         assert started.status_code == 200
@@ -520,13 +522,14 @@ async def test_http_contract_parity_endpoints(tmp_path: Path) -> None:
         revalidated = await api.get(avatar_meta["url"], headers={"If-None-Match": etag})
         assert revalidated.status_code == 304 and revalidated.headers["etag"] == etag
 
+        # The bundled catalog's Experiences were materialized by the first-start bootstrap.
         experiences_resp = await api.get("/experiences")
         assert experiences_resp.status_code == 200
-        assert experiences_resp.json() == {"experiences": [], "active_experience_id": None}
+        assert {item["id"] for item in experiences_resp.json()} >= {"before_the_war"}
 
         catalog_resp = await api.get("/plugins/catalog")
         assert catalog_resp.status_code == 200
-        assert catalog_resp.json() == {"plugins": [], "hub_available": False}
+        assert catalog_resp.json()["schema_version"] == 1
 
         compact_resp = await api.post(
             f"/session/{sid}/compact",

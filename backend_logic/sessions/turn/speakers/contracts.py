@@ -1,4 +1,3 @@
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -36,28 +35,6 @@ class AlignmentImpulseLookup(Protocol):
     async def __call__(self, state: SessionState, character_id: ActorId, step: int, /) -> str:
         """Optional transient dramatic alignment impulse for one character call."""
         ...
-
-
-class CharacterCallHook(Protocol):
-    async def __call__(
-        self,
-        inner: Callable[[], Awaitable[CharacterOutput]],
-        state: SessionState,
-        character_id: ActorId,
-        turn_number: int,
-        /,
-    ) -> CharacterOutput: ...
-
-
-class CharacterOutputHook(Protocol):
-    async def __call__(
-        self,
-        output: CharacterOutput,
-        state: SessionState,
-        character_id: ActorId,
-        turn_number: int,
-        /,
-    ) -> CharacterOutput: ...
 
 
 class SpeechDropSink(Protocol):
@@ -120,9 +97,7 @@ class Output:
 
 __all__ = [
     "AlignmentImpulseLookup",
-    "CharacterCallHook",
     "CharacterOutput",
-    "CharacterOutputHook",
     "Input",
     "ModelCall",
     "Output",

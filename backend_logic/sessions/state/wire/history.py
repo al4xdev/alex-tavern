@@ -1,8 +1,8 @@
-"""Schema35 grouped history and its whole-input undo snapshot (D-owned wire).
+"""Schema36 grouped history and its whole-input undo snapshot (D-owned wire).
 
 Keys per tests/session_state_fakes.py: history {compacted_through, inputs[{turn_number,
 before, automatic_compaction_checkpoint_id, records}]}; `before` {scene,
-turns_since_injected_event, bodies, moods, plugins, perspectives, dispositions,
+turns_since_injected_event, bodies, moods, perspectives, dispositions,
 narrative_tick, direction, durable_state, front_state, presence_edits, watcher}; record
 {speaker, content, content_type, input_transformed, audience, audience_origin}.
 `speaker` "Player" is refused (stable authorship); the checkpoint binding must be `c` +
@@ -11,14 +11,12 @@ snapshots but flat (`watcher_*`) at the state top level.
 """
 
 import re
-from copy import deepcopy
 from typing import Literal
 
 from backend_logic.storage.files import JsonValue
-from backend_logic.storage.wire import Fields, WireError, array, obj, string
+from backend_logic.storage.wire import Fields, WireError, array, string
 from backend_logic.world.characters.contracts import ActorId
 
-from ..extensions import PluginDocuments
 from ..history import (
     AudienceOrigin,
     CompactionEntry,
@@ -68,7 +66,6 @@ SNAPSHOT = (
     "turns_since_injected_event",
     "bodies",
     "moods",
-    "plugins",
     "perspectives",
     "dispositions",
     "narrative_tick",
@@ -92,15 +89,6 @@ def _trigger(fields: Fields) -> Literal["manual", "automatic"]:
 
 def _presence(values: list[str]) -> list[ActorId | Literal["Player"]]:
     return ["Player" if item == "Player" else ActorId(item) for item in values]
-
-
-def decode_plugins(value: JsonValue, path: str) -> PluginDocuments:
-    # Opaque plugin namespaces; detached so no decoded state aliases the source document.
-    return PluginDocuments({key: deepcopy(item) for key, item in obj(value, path).items()})
-
-
-def encode_plugins(value: PluginDocuments) -> Wire:
-    return {key: deepcopy(item) for key, item in value.by_plugin.items()}
 
 
 def decode_compaction_entry(value: JsonValue, path: str) -> CompactionEntry:
@@ -203,7 +191,6 @@ def decode_snapshot(value: JsonValue, path: str) -> UndoSnapshot:
             ActorId(key): string(item, f"{fields.at('moods')}.{key}")
             for key, item in fields.obj("moods").items()
         },
-        decode_plugins(fields.value("plugins"), fields.at("plugins")),
         decode_perspectives(fields.value("perspectives"), fields.at("perspectives")),
         decode_dispositions(fields.value("dispositions"), fields.at("dispositions")),
         fields.integer("narrative_tick"),
@@ -221,7 +208,6 @@ def encode_snapshot(value: UndoSnapshot) -> Wire:
         "turns_since_injected_event": value.turns_since_injected_event,
         "bodies": {key: encode_body(item) for key, item in value.bodies.items()},
         "moods": {str(key): mood for key, mood in value.moods.items()},
-        "plugins": encode_plugins(value.plugins),
         "perspectives": encode_perspectives(value.perspectives),
         "dispositions": encode_dispositions(value.dispositions),
         "narrative_tick": value.narrative_tick,

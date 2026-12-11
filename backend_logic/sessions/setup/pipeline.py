@@ -1,8 +1,7 @@
-from collections.abc import Callable
 from copy import deepcopy
 from typing import Self
 
-from backend_logic.presentation.contracts import OutputContext, OutputFilter
+from backend_logic.conversation.contracts import BoundaryError
 from backend_logic.storage.files import FileStore
 from backend_logic.world.fronts.presence import run as reconciling
 from backend_logic.world.fronts.presence.contracts import Input as FrontsInput
@@ -143,9 +142,7 @@ class Pipe:
         )
         return self
 
-    async def present(
-        self, *, output_filter: OutputFilter, new_operation_id: Callable[[], str]
-    ) -> Self:
+    async def present(self) -> Self:
         if self.container.stage == "unchanged":
             target = self.container.state
             changed = False
@@ -157,13 +154,10 @@ class Pipe:
         if target is None:
             raise RuntimeError("Session-setup presentation requires a target state")
         projected = projecting.run(ProjectionInput(target, target.control.controlled_character_id))
-        presented = await presenting.run(
-            projected,
-            output_filter=output_filter,
-            context=OutputContext(
-                target, max(1, target.history.current_turn_number), new_operation_id()
-            ),
-        )
+        try:
+            presented = await presenting.run(projected)
+        except Exception as error:
+            raise BoundaryError("output", "state", operation_id=None, committed=False) from error
         self.container.output = Output(changed, presented)
         self.container.stage = "settled"
         return self

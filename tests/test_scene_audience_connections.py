@@ -12,7 +12,6 @@ from backend_logic.sessions.state.history import HistoryRecord
 from backend_logic.sessions.turn.input.check.run import run as check_submission
 from backend_logic.sessions.turn.input.contracts import (
     EffectiveObservation,
-    InputContext,
     InputTexts,
     ResolvedInput,
     Routing,
@@ -296,7 +295,7 @@ def test_real_records_consume_shared_scope_without_private_state_or_aliases(
     assert canonical == before
     canonical.scene.physical_facts = {"irrelevant": "OTHER-932"}
     canonical.characters[ActorId("C2")].mind.knowledge = ["changed private mind"]
-    canonical.history.inputs[0].before.plugins.by_plugin["fixture"] = {"secret": "changed undo"}
+    canonical.history.inputs[0].before.moods[ActorId("C1")] = "changed undo"
     assert record_input(RecordsInput(canonical, move)) == rows
     if rows[0].audience is not None:
         assert rows[0].audience is not rows[2].audience
@@ -316,10 +315,6 @@ class InputEffects:
     def effective(self, initial: EffectiveObservation) -> None:
         self.events.append("effective")
 
-    async def filter(self, initial: InputTexts, *, context: InputContext) -> InputTexts:
-        self.events.append("filter")
-        return initial
-
 
 @pytest.mark.asyncio
 async def test_empty_tuple_helper_scope_does_not_admit_empty_public_submission() -> None:
@@ -334,8 +329,6 @@ async def test_empty_tuple_helper_scope_does_not_admit_empty_public_submission()
         with pytest.raises(ValueError, match="empty list"):
             await resolve_input(
                 ResolveInput(canonical, 2, checked),
-                input_filter=effects,
                 observer=effects,
-                new_operation_id=lambda: "not-used",
             )
     assert effects.events == []

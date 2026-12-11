@@ -6,7 +6,7 @@ from typing import Literal, Self
 import pytest
 from local_capture_fakes import LocalCase, local_state, observed_owner, physical_case
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.local.window.unbounded import run as windowing
 from backend_logic.roles.director.local.window.unbounded.pipeline import Pipe as WindowPipe
@@ -201,9 +201,7 @@ async def test_actual_preparation_runs_with_typed_leaf_fakes(
     async with lock:
         prepared = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(physical_case(case))))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s9-rehearsal",
         )
         draft = drafting.run(DraftInput(prepared, None))
         draft_before = deepcopy(draft)
@@ -254,7 +252,7 @@ async def test_actual_preparation_runs_with_typed_leaf_fakes(
                     assert context.history.rows == [] and local.history == ()
             assert calls == expected
         assert state == before and draft == draft_before and lock.locked()
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
     assert not lock.locked()
 
 

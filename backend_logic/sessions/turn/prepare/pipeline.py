@@ -1,8 +1,7 @@
-from collections.abc import Callable
 from copy import deepcopy
 from typing import Self
 
-from ..input.contracts import InputFilter, InputObserver
+from ..input.contracts import InputObserver
 from ..input.records import run as recording
 from ..input.records.contracts import Input as RecordInput
 from ..input.resolve import run as resolving
@@ -32,13 +31,7 @@ class Pipe:
         self.container.turn_number = state.history.current_turn_number + 1
         return self
 
-    async def resolve_input(
-        self,
-        *,
-        input_filter: InputFilter,
-        observer: InputObserver,
-        new_operation_id: Callable[[], str],
-    ) -> Self:
+    async def resolve_input(self, *, observer: InputObserver) -> Self:
         if (
             self.container.input is None
             or self.container.before is None
@@ -49,9 +42,7 @@ class Pipe:
             ResolveInput(
                 self.container.before, self.container.turn_number, self.container.input.checked
             ),
-            input_filter=input_filter,
             observer=observer,
-            new_operation_id=new_operation_id,
         )
         return self
 
@@ -62,17 +53,7 @@ class Pipe:
             or self.container.move is None
         ):
             raise RuntimeError("Anchor capture requires resolved input")
-        before, source = self.container.before, self.container.input.state
-        # Text hooks may use their private plugin namespace, but cannot change the
-        # transaction/routing envelope already used for response validation/logging.
-        if (
-            before.session_id != source.session_id
-            or before.revision != source.revision
-            or before.history != source.history
-            or before.control != source.control
-        ):
-            raise ValueError("Input filter changed the transaction or control envelope")
-        self.container.anchor = snapshotting.run(before)
+        self.container.anchor = snapshotting.run(self.container.before)
         return self
 
     def collect_records(self) -> Self:

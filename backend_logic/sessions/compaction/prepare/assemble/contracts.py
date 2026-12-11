@@ -3,7 +3,6 @@ from typing import Protocol
 
 from backend_logic.runtime.config.providers.contracts import TokenCount
 
-from ....state.extensions import PluginDocuments
 from ....state.history import InputHistory
 from ....state.history_encode.contracts import HistoryImage
 from ...contracts import CompactedState
@@ -40,20 +39,17 @@ class Binding:
 class Before:
     history: InputHistory
     story_summary: str
-    plugins: PluginDocuments
 
 
 @dataclass(frozen=True, repr=False)
 class Draft:
-    """The only state a pre-commit step may change (Source `CompactionDraft`).
+    """The compacted history and summary (Source `CompactionDraft` minus plugin_state).
 
-    Arrives after the `compaction.before_commit` step; that step is not part of this
-    package, which only decides whether the result is publishable.
+    This package only decides whether the result is publishable.
     """
 
     history: InputHistory
     story_summary: str
-    plugins: PluginDocuments
 
 
 @dataclass(frozen=True, repr=False)

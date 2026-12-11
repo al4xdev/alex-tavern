@@ -60,7 +60,6 @@ def _snap(state: SessionState) -> UndoSnapshot:
         0,
         {cid: deepcopy(c.body) for cid, c in state.characters.items()},
         {cid: c.mind.current_mood for cid, c in state.characters.items()},
-        deepcopy(state.plugin_state),
         {},
         deepcopy(state.dispositions),
         0,

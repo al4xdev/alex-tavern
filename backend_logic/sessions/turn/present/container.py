@@ -18,4 +18,6 @@ class Container:
     input: Input | None = None
     scope: Scope | None = None
     receipts: dict[ReceiptKey, ReaderHistory] | None = None
+    # The controlled actor's projection: what is retained and handed to the seam.
+    projected: TurnResult | None = None
     output: TurnResult | None = None

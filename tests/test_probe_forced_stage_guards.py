@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 from local_capture_fakes import local_state
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.references.forced import run as forcing
 from backend_logic.roles.director.references.forced.contracts import ForcedReference, Input
@@ -36,9 +36,7 @@ async def test_actual_prefix_rejection_never_reaches_forced_leaf(
     async with lock:
         initial = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline("populated-control")))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s10-rejection",
         )
         draft = drafting.run(DraftInput(initial, None))
         # Invalidate only the disposable draft to exercise the actual capture guard.

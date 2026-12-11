@@ -39,7 +39,6 @@ def test_real_planning_handoffs_order_optional_direction_and_failures(
         Direction("Synthetic premise", [Act("act1", "Summary", "Exit", 4, "Event")], 0, 0)
         if mode == "global"
         else None,
-        ("Extra one", "Extra two"),
     )
     before = deepcopy(initial)
     calls: list[str] = []
@@ -89,7 +88,7 @@ def test_real_planning_handoffs_order_optional_direction_and_failures(
     else:
         result = planning.run(initial)
         assert result.decision_context is captured[0]
-        assert result.director_lines == initial.extra_context + decision_return
+        assert result.director_lines == decision_return
         if mode == "none":
             assert result.direction_lines is None
         else:

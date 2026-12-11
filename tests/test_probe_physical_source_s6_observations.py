@@ -1,6 +1,6 @@
 """Source S6 observations through actual D check/prepare/draft and probe prefix.
 
-Source schema32 history/authorship/ticks differ from D schema35. This compares
+Source schema32 history/authorship/ticks differ from D schema36. This compares
 only the captured fields, not full state parity or a complete registry validator.
 The typed fixture constructs canonical values explicitly; graph checks cannot
 prove registry/provenance admission. No Source execution or imports occur here.
@@ -10,7 +10,7 @@ from copy import deepcopy
 
 import pytest
 from physical_capture_fakes import PhysicalCase, baseline, observed_physical, physical_state
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.bodies.capture import run as bodies
 from backend_logic.roles.director.bodies.capture.contracts import CapturedBody
@@ -69,9 +69,7 @@ async def test_actual_probe_matches_every_literal_s6_capture_field(
         checked_before = deepcopy(checked)
         prepared = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s6-observation",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -127,7 +125,7 @@ async def test_actual_probe_matches_every_literal_s6_capture_field(
         assert actual.physical == expected
         assert stages == ["planning", "references", "physical", "bodies", "references"]
         assert len(reference_returns) == 2
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
         assert state == canonical and checked == checked_before
         assert prepared == prepared_before and draft == draft_before
         assert locks.session(state.session_id) is lock and lock.locked()

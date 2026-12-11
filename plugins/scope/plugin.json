@@ -1,0 +1,90 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.scope",
+  "namespace": "scope",
+  "name": "Operation scope",
+  "description": "Day-0 prerequisite: tells plugin code which session operation it runs in (session, turn number, operation id, kind, viewer) and carries typed per-operation values between a plugin's own wrappers.",
+  "license": "Proprietary",
+  "version": "1.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [],
+  "permissions": [],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.scope",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.sessions.turn.execute",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.suggest.actions",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.openings",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.reader.read",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.reader.history",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.setup",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.undo",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.compaction.manual",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.compaction.restore",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.start",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.presentation.retry",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.commands.execute",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.state.load",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.publish",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ]
+}

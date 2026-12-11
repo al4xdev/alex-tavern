@@ -1,8 +1,7 @@
-from collections.abc import Callable
 from copy import deepcopy
 from typing import Self
 
-from backend_logic.presentation.contracts import OutputContext, OutputFilter
+from backend_logic.conversation.contracts import BoundaryError
 from backend_logic.storage.files import FileStore
 from backend_logic.world.scene.presence import run as presence_admitting
 from backend_logic.world.scene.presence.contracts import Input as PresenceInput
@@ -17,19 +16,10 @@ from ..reader.project.contracts import Input as ProjectionInput
 from ..state.admit import run as admission
 from ..state.admit.contracts import Input as AdmitInput
 from ..state.load import run as loading
+from .candidate import run as settling_candidate
+from .committed import run as observing_commit
 from .container import Container, Stage
-from .contracts import (
-    AfterCommit,
-    AfterCommitContext,
-    BeforeCommit,
-    Input,
-    NothingToUndo,
-    Output,
-    UndoContext,
-    UndoLog,
-    Undone,
-    UndoRecord,
-)
+from .contracts import Input, NothingToUndo, Output, UndoLog, Undone, UndoRecord
 from .prepare import run as preparing
 from .prepare.contracts import Input as PrepareInput
 from .prepare.contracts import NoUndo
@@ -104,17 +94,18 @@ class Pipe:
             self.container.stage = "settled"
             return self
         self.container.draft = draft
-        self.container.context = UndoContext(draft.removed_turn_number, draft.removed_records)
+        self.container.candidate = draft.candidate
         self.container.stage = "prepared"
         return self
 
-    async def before_commit(self, *, hook: BeforeCommit) -> Self:
+    async def settle_candidate(self) -> Self:
+        """The pre-commit seam, at the base revision; admission follows."""
         self._require("prepared")
-        draft, context = self.container.draft, self.container.context
-        if draft is None or context is None:
-            raise RuntimeError("Undo hook requires a prepared draft")
-        self.container.candidate = await hook(deepcopy(draft.candidate), context)
-        self.container.stage = "hooked"
+        candidate = self.container.candidate
+        if candidate is None:
+            raise RuntimeError("Undo candidate requires a prepared draft")
+        self.container.candidate = await settling_candidate.run(candidate)
+        self.container.stage = "candidate"
         return self
 
     def admit(self) -> Self:
@@ -124,12 +115,10 @@ class Pipe:
         character still committed (S23 case 15). D enforces full domain and presence
         admission before any write so an undo cannot publish an unloadable or unowned scene.
         """
-        self._require("hooked")
+        self._require("candidate")
         state, candidate = self.container.state, self.container.candidate
         if state is None or candidate is None:
-            raise RuntimeError("Undo admission requires a hooked candidate")
-        if candidate.session_id != state.session_id or candidate.revision != state.revision:
-            raise ValueError("Undo hook cannot change the session identity or revision")
+            raise RuntimeError("Undo admission requires a prepared candidate")
         candidate.revision = state.revision + 1
         admission.run(AdmitInput(candidate))
         presence_admitting.run(
@@ -152,35 +141,46 @@ class Pipe:
         self.container.stage = "published"
         return self
 
-    async def after_commit(self, *, hook: AfterCommit, log: UndoLog) -> Self:
-        """Source order: after-commit action, THEN the undo log."""
+    async def observe_commit(self) -> Self:
+        """The post-commit seam, before the log (Source order); never replayed."""
         self._require("published")
-        candidate, context = self.container.candidate, self.container.context
-        if candidate is None or context is None:
-            raise RuntimeError("Undo after-commit requires a publication")
-        await hook(AfterCommitContext(deepcopy(candidate), context.turn_number, context.removed))
-        log.record(UndoRecord(candidate.session_id, context.turn_number, context.removed))
+        candidate = self.container.candidate
+        if candidate is None:
+            raise RuntimeError("Undo observation requires a publication")
+        try:
+            # A detached copy: the seam's changes are never saved or presented.
+            await observing_commit.run(deepcopy(candidate))
+        except BaseException as error:
+            error.add_note("Undo already committed; do not repeat it")
+            raise
+        self.container.stage = "observed"
         return self
 
-    async def present(
-        self, *, output_filter: OutputFilter, new_operation_id: Callable[[], str]
-    ) -> Self:
+    def record(self, *, log: UndoLog) -> Self:
+        """The undo log, after the state is durable and still under the lock."""
+        self._require("observed")
+        candidate, draft = self.container.candidate, self.container.draft
+        if candidate is None or draft is None:
+            raise RuntimeError("Undo log requires a publication")
+        log.record(
+            UndoRecord(candidate.session_id, draft.removed_turn_number, draft.removed_records)
+        )
+        return self
+
+    async def present(self) -> Self:
         """The presented state of what was published, still under the same lock (the
         separately locking reader/read must not be called: the lock is not reentrant)."""
-        self._require("published")
+        self._require("observed")
         candidate = self.container.candidate
         if candidate is None:
             raise RuntimeError("Undo presentation requires a publication")
         projected = projecting.run(
             ProjectionInput(candidate, candidate.control.controlled_character_id)
         )
-        presented = await presenting.run(
-            projected,
-            output_filter=output_filter,
-            context=OutputContext(
-                candidate, max(1, candidate.history.current_turn_number), new_operation_id()
-            ),
-        )
+        try:
+            presented = await presenting.run(projected)
+        except Exception as error:
+            raise BoundaryError("output", "state", operation_id=None, committed=False) from error
         self.container.output = Undone(presented, candidate.revision)
         self.container.stage = "settled"
         return self

@@ -5,7 +5,7 @@ from typing import Literal
 
 import pytest
 from local_capture_fakes import local_state
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.local.capture import run as local
 from backend_logic.roles.director.local.capture.contracts import Input, LocalContext
@@ -41,9 +41,7 @@ async def test_required_local_cannot_be_silently_dropped_or_invented(
     async with lock:
         prepared = await preparing.run(
             PrepareInput(state, checking.run(submission(case))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-required-local",
         )
         prepared_before = deepcopy(prepared)
         draft = drafting.run(DraftInput(prepared, None))
@@ -62,6 +60,6 @@ async def test_required_local_cannot_be_silently_dropped_or_invented(
         with pytest.raises(RuntimeError, match="not completed"):
             prefix.materialize()
         assert state == before and prepared == prepared_before and draft == draft_before
-        assert trace == ["submitted", "filter", "effective"]
+        assert trace == ["submitted", "effective"]
         assert locks.session(state.session_id) is lock and lock.locked()
     assert locks.session(state.session_id) is lock and not lock.locked()

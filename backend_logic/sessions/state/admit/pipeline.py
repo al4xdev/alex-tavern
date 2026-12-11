@@ -134,7 +134,7 @@ class Pipe:
     def admit_history(self) -> Self:
         """Per input: automatic binding ownership, then the snapshot's own world checks.
 
-        One binding per whole input is structural in schema35, so the Source
+        One binding per whole input is structural since schema35, so the Source
         "bindings diverged" refusal cannot arise here.
         """
         state = self._advance("presence", "history").state

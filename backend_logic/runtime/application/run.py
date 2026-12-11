@@ -5,7 +5,7 @@ from datetime import datetime
 import httpx
 
 from ..bootstrap.experience.contracts import Installer, Reporter
-from .contracts import EvidenceFactory, Input, PluginFactory, RuntimeState
+from .contracts import EvidenceFactory, Input, RuntimeState
 from .pipeline import Pipe
 
 
@@ -13,7 +13,6 @@ from .pipeline import Pipe
 async def run(
     initial: Input,
     *,
-    plugins: PluginFactory,
     installer: Installer,
     reporter: Reporter,
     now: Callable[[], datetime],
@@ -22,16 +21,16 @@ async def run(
 ) -> AsyncIterator[RuntimeState]:
     pipe = Pipe.get(initial).open_storage()
     try:
-        pipe.prepare_experience(installer=installer, reporter=reporter, now=now)
-        pipe.construct_plugins(factory=plugins)
-        await pipe.boot_plugins()
-        pipe.load_configuration().open_client(factory=client_factory).bind_runtime(
-            evidence=evidence
+        # fmt: off
+        (
+            pipe.prepare_experience(installer=installer, reporter=reporter, now=now)
+                .register_providers()
+                    .load_configuration()
+                        .open_client(factory=client_factory)
+                            .bind_runtime(evidence=evidence)
         )
+        # fmt: on
         # Frontend mounts routers/publishes app.state within this resource lifetime.
         yield pipe.materialize()
     finally:
-        try:
-            await pipe.close_plugins()
-        finally:
-            await pipe.close_client()
+        await pipe.close_client()

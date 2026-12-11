@@ -1,8 +1,8 @@
 """Full private state boundary traced to models.GameState, not a prompt/public DTO.
 
-No defaults are invented for loaded records. Schema35 groups inputs with stable authors;
-no migration is provided. Codecs remain separate. Source timestamps remain lexical
-strings, not UTC-normalized values.
+No defaults are invented for loaded records. Schema35 grouped inputs with stable authors;
+schema36 removed plugin_state. No migration is provided. Codecs remain separate. Source
+timestamps remain lexical strings, not UTC-normalized values.
 """
 
 from dataclasses import dataclass
@@ -17,7 +17,6 @@ from backend_logic.world.fronts.contracts import FrontState
 from backend_logic.world.physical.contracts import DurableState
 from backend_logic.world.scene.contracts import Scene
 
-from .extensions import PluginDocuments
 from .history import CompactionEntry, InputHistory, PresenceEdit, WatcherState
 
 SessionId = NewType("SessionId", str)
@@ -39,7 +38,6 @@ class SessionState:
     narrator_directives: str
     story_summary: str
     revision: int
-    plugin_state: PluginDocuments
     compaction_stack: list[CompactionEntry]
     character_preset_ids: dict[ActorId, PresetName]
     scenario_source_id: str

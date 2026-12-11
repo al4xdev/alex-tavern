@@ -3,7 +3,7 @@ from typing import Literal, Protocol
 
 from backend_logic.world.characters.contracts import ActorId
 
-from ...state.contracts import SessionId, SessionState
+from ...state.contracts import SessionId
 
 type MoveField = Literal["speech", "thought", "action"]
 type ForcedSpeaker = ActorId | Literal["Narrator"] | None
@@ -15,19 +15,6 @@ class InputTexts:
     thought: str
     action: str
     event: str
-
-    def validate_transform(self, candidate: InputTexts) -> None:
-        if not isinstance(candidate, InputTexts):
-            raise TypeError("engine.input must return InputTexts")
-        for before, after in zip(
-            (self.speech, self.thought, self.action, self.event),
-            (candidate.speech, candidate.thought, candidate.action, candidate.event),
-            strict=True,
-        ):
-            if not isinstance(after, str):
-                raise TypeError("Conversation texts must be strings")
-            if bool(before.strip()) != bool(after.strip()):
-                raise ValueError("Conversation transforms cannot populate or erase a field")
 
 
 @dataclass(frozen=True, repr=False)
@@ -51,27 +38,6 @@ class Routing:
     requested_force_speaker: str | None
     skip: bool
     audience: tuple[ActorId, ...] | None
-
-
-@dataclass(frozen=True, repr=False)
-class InputContext:
-    # Trusted in-process context, never a model payload or sandbox.
-    state: SessionState
-    turn_number: int
-    operation_id: str
-    routing: Routing
-
-
-class InputFilter(Protocol):
-    async def filter(self, initial: InputTexts, *, context: InputContext) -> InputTexts:
-        """Adapter must validate EACH handler with fresh drafts, never disable on required failure.
-
-        Routing is read-only metadata, not a return value. No implicit retry or narrative
-        turn generation. Plugin model calls (e.g. translation) use adapter-bound SDK
-        resources. Required failure journals sanitized metadata; cancellation propagates
-        without that journal or disabling registration.
-        """
-        ...
 
 
 @dataclass(frozen=True, repr=False)

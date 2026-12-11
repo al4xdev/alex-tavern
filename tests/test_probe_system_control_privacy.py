@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 from local_capture_fakes import local_state
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.prompts.system import run as rendering
 from backend_logic.roles.director.prompts.system.contracts import Input as RoleInput
@@ -45,9 +45,7 @@ async def test_control_changes_focus_not_system_input_or_text(
         async with lock:
             prepared = await preparing.run(
                 PrepareInput(state, checking.run(submission("populated-control"))),
-                input_filter=PassThrough(locks, trace),
                 observer=Observer(locks, trace),
-                new_operation_id=lambda: "synthetic-system-control",
             )
             draft = drafting.run(DraftInput(prepared, None))
             draft_before = deepcopy(draft)

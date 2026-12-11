@@ -9,11 +9,9 @@ from typing import Self
 
 import pytest
 from session_state_fakes import case
-from test_turn_input_connections import Observer
-from test_turn_preparation_connections import StatefulFilter
+from test_turn_input_connections import Observer, Transform
 
 from backend_logic.sessions.state.contracts import SessionState
-from backend_logic.sessions.state.extensions import PluginDocuments
 from backend_logic.sessions.state.history import (
     HistoryRecord,
     InputRecord,
@@ -58,7 +56,6 @@ def current_state() -> SessionState:
         {"dock": ["pier"]},
         {actor: "dock", other: "dock"},
     )
-    state.plugin_state = PluginDocuments({"fixture": {"notes": ["current"]}})
     state.character_perspectives = {
         actor: Perspective(1, 1, {other: PersonView("Bia", "sailor", 1)}, ["memory"], "old", 1)
     }
@@ -119,7 +116,6 @@ def test_real_snapshot_captures_every_current_field_without_aliases(has_directio
         other: Body("Bia", "sailor", "uniform"),
     }
     assert snapshot.moods == {actor: "curious", other: "hopeful"}
-    assert snapshot.plugins == state.plugin_state
     assert snapshot.perspectives == state.character_perspectives
     assert snapshot.dispositions == state.dispositions
     assert snapshot.narrative_tick == 7
@@ -144,11 +140,6 @@ def test_real_snapshot_captures_every_current_field_without_aliases(has_directio
     snapshot.bodies[actor].outfit = "changed"
     snapshot.bodies.pop(other)
     snapshot.moods[other] = "changed"
-    plugin = snapshot.plugins.by_plugin["fixture"]
-    assert isinstance(plugin, dict)
-    notes = plugin["notes"]
-    assert isinstance(notes, list)
-    notes.append("changed")
     snapshot.perspectives[actor].people[other].reference = "changed"
     snapshot.perspectives[actor].recent_memory.append("changed")
     snapshot.dispositions.per_dyad[actor][other]["trust"].value = 0.8
@@ -173,7 +164,6 @@ def test_real_snapshot_captures_every_current_field_without_aliases(has_directio
 
     state.characters[actor].body.outfit = "later"
     state.characters[actor].mind.current_mood = "later"
-    state.plugin_state.by_plugin.clear()
     state.character_perspectives[actor].recent_memory.clear()
     state.watcher.quiet_turns = 100
     assert second == expected
@@ -192,7 +182,6 @@ def test_snapshot_and_real_undo_prepare_restore_current_not_previous_anchor(
     state.characters[actor].body.outfit = "wet coat"
     state.characters[actor].mind.current_mood = "worried"
     state.scene.location = "Outside"
-    state.plugin_state.by_plugin.clear()
     state.character_perspectives.clear()
     state.dispositions.per_dyad.clear()
     state.direction = None
@@ -218,7 +207,7 @@ def test_snapshot_and_real_undo_prepare_restore_current_not_previous_anchor(
     assert state == changed
 
 
-async def test_parent_prepare_captures_post_filter_current_state_with_real_snapshot(
+async def test_parent_prepare_captures_current_state_with_real_snapshot_after_transform(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = current_state()
@@ -226,14 +215,12 @@ async def test_parent_prepare_captures_post_filter_current_state_with_real_snaps
     sequence: list[str] = []
     locks = LockRegistry()
     observer = Observer(sequence)
-    transform = StatefulFilter(sequence, locks)
+    Transform(sequence, locks, state.session_id).install(monkeypatch)
     checked = checking.run(Submission(InputTexts("hello", "", "", ""), None, False, None, None))
 
     def scope(pipe: RecordPipe) -> RecordPipe:
         assert pipe.container.input is not None
-        assert pipe.container.input.state.plugin_state == PluginDocuments(
-            {"fixture": {"note": "translation cache"}}
-        )
+        assert pipe.container.input.state == unchanged
         pipe.container.audience = Audience(None, "zone")
         return pipe
 
@@ -251,12 +238,9 @@ async def test_parent_prepare_captures_post_filter_current_state_with_real_snaps
     async with locks.session(state.session_id):
         frame = await preparing.run(
             PrepareInput(state, checked),
-            input_filter=transform,
             observer=observer,
-            new_operation_id=lambda: "snapshot-op",
         )
-    assert frame.anchor.plugins == PluginDocuments({"fixture": {"note": "translation cache"}})
-    assert frame.anchor.plugins == frame.before.plugin_state
+    assert frame.anchor == snapshotting.run(unchanged)
     assert frame.anchor.scene == state.scene
     assert frame.anchor.narrative_tick == 7
     assert frame.anchor.watcher == WatcherState(4, 6, True)
@@ -264,11 +248,11 @@ async def test_parent_prepare_captures_post_filter_current_state_with_real_snaps
     assert frame.before.history == state.history
     assert frame.turn_number == 2 and frame.base_revision == 12
     assert frame.records == [HistoryRecord(ActorId("C1"), "HELLO", "speech", True, None, "zone")]
-    assert sequence == ["raw", "filter", "effective"]
+    assert sequence == ["raw", "transform", "effective"]
     assert state == unchanged
-    frame.before.plugin_state.by_plugin.clear()
     frame.before.watcher.quiet_turns = 99
-    assert frame.anchor.plugins == PluginDocuments({"fixture": {"note": "translation cache"}})
+    frame.before.scene.location = "detached"
+    assert frame.anchor.scene.location == "New harbor"
     assert frame.anchor.watcher == WatcherState(4, 6, True)
     assert state == unchanged
 

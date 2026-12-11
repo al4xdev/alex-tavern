@@ -19,8 +19,8 @@ class Pipe:
     def capture(self) -> Self:
         """Source runner474–507, plus schema33 watcher correction.
 
-        Capture every UndoSnapshot field from the post-filter/pre-compaction state.
-        Deep-copy mutable scene/bodies/plugins/perspectives/dispositions/direction/
+        Capture every UndoSnapshot field from the post-transform/pre-compaction state.
+        Deep-copy mutable scene/bodies/perspectives/dispositions/direction/
         durable/front/presence/watcher. Moods are current_mood by actor. Tick and
         drive counter are scalars. No history, identity, control or revision reset;
         no serialization/asdict. Never alias input or another invocation.
@@ -37,7 +37,6 @@ class Pipe:
             moods={
                 actor: character.mind.current_mood for actor, character in state.characters.items()
             },
-            plugins=deepcopy(state.plugin_state),
             perspectives=deepcopy(state.character_perspectives),
             dispositions=deepcopy(state.dispositions),
             narrative_tick=state.narrative_tick,

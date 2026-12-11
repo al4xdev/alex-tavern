@@ -1,6 +1,6 @@
 """Finite full documents at unresolved codecs, never a general serialization fallback.
 
-docs/design/session-schema.md defines schema35/checkpoint5 groups, cutoff-1 floor,
+docs/design/session-schema.md defines schema36/checkpoint6 groups, cutoff-1 floor,
 one anchor per input and canonical hashes of the entire wire history object.
 """
 
@@ -127,7 +127,7 @@ def publication_case(
             }
         ]
         checkpoint = Checkpoint(
-            5,
+            6,
             entry.checkpoint_id,
             None,
             "automatic",
@@ -141,10 +141,9 @@ def publication_case(
             digest(""),
             digest({"compacted_through": 1, "inputs": [old_two_wire]}),
             digest(fixture.state.story_summary),
-            [],
         )
         checkpoint_document = {
-            "schema_version": 5,
+            "schema_version": 6,
             "checkpoint_id": entry.checkpoint_id,
             "parent_id": None,
             "trigger": "automatic",
@@ -158,7 +157,6 @@ def publication_case(
             "before_story_summary_hash": checkpoint.before_story_summary_hash,
             "after_history_hash": checkpoint.after_history_hash,
             "after_story_summary_hash": checkpoint.after_story_summary_hash,
-            "plugin_state_delta": [],
         }
     return PublicationCase(
         Input(fixture.state, 3, 3, deepcopy(owned.before), checkpoint),

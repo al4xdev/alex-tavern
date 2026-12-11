@@ -32,30 +32,6 @@ class CompactLog(Protocol):
 
 
 @dataclass(frozen=True, repr=False)
-class AfterCommitContext:
-    """Source context keys `game, cutoff, evicted, result` (runner.py 3603-3611).
-
-    `evicted` is a record COUNT, as in the Source. `state` is a detached copy of what was
-    published: the Source handed the live GameState, so a hook mutation could reach the
-    turn's later hooks and presentation without ever being saved (declared divergence).
-    """
-
-    state: SessionState
-    cutoff: int
-    evicted: int
-    result: Compacted
-
-
-class AfterCommit(Protocol):
-    """`compaction.after_commit` actions. The plugin runtime isolates each plugin's failure
-    (Source `HookRegistry.action` swallowed everything but cancellation); whatever this port
-    raises propagates as a post-commit failure and never causes the compaction to be redone.
-    """
-
-    async def __call__(self, context: AfterCommitContext) -> None: ...
-
-
-@dataclass(frozen=True, repr=False)
 class Input:
     """A compaction that is ALREADY durable; the caller still holds the session lock.
 

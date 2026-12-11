@@ -2,7 +2,7 @@ from backend_logic.storage.files import FileStore
 from backend_logic.storage.locks import LockRegistry
 
 from ...publish.contracts import KnownWrite, PublicationError
-from .contracts import AfterCommit, ConflictResolvers, Input, NotRestored, Output, RestoreLog
+from .contracts import Input, NotRestored, Output, Restored, RestoreLog
 from .pipeline import Pipe
 
 
@@ -19,25 +19,23 @@ async def run(
     *,
     store: FileStore,
     locks: LockRegistry,
-    resolvers: ConflictResolvers,
-    after_commit: AfterCommit,
     log: RestoreLog,
 ) -> Output:
     """Source `Runner.restore_last_compaction` (runner.py 3631-3745), all under the lock.
 
     Refusals the Source caught (KeyError, OSError, ValueError, from reading the checkpoint
-    to saving the state) settle as NotRestored with the stack untouched; any other error,
-    such as a resolver's RuntimeError, propagates unlogged, as in the Source.
+    to saving the state) settle as NotRestored with the stack untouched; any other error
+    propagates unlogged, as in the Source. The Source plugin-delta inversion and conflict
+    resolvers are gone with plugin_state; its after-commit hook is the `committed` seam.
     """
     async with locks.session(initial.session_id):
         pipe = Pipe.get(initial).load(store=store).select()
         if not pipe.settled:
             depth = len(pipe.container.state.compaction_stack) if pipe.container.state else 0
             try:
-                pipe.read_checkpoint(store=store).restore_history().invert_plugins()
-                await pipe.resolve_conflicts(resolvers=resolvers)
-                if not pipe.settled:
-                    pipe.stage_candidate().publish(store=store)
+                pipe.read_checkpoint(store=store).restore_history().stage_candidate().publish(
+                    store=store
+                )
             except PublicationError as error:
                 # A refusal ONLY when the receipt proves the state was not replaced. Published
                 # (even not durable) or unknown evidence propagates: reporting "not restored"
@@ -58,6 +56,6 @@ async def run(
             except (KeyError, OSError, ValueError) as error:
                 pipe.settle(NotRestored(_reason(error), depth))
         pipe.record(log=log)
-        if not pipe.settled:
-            await pipe.after_commit(store=store, after_commit=after_commit)
+        if isinstance(pipe.container.output, Restored):
+            await pipe.observe_commit()
         return pipe.materialize()

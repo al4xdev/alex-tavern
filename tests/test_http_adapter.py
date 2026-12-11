@@ -26,20 +26,6 @@ from backend_logic.storage.files import FileStore, JsonValue
 from backend_logic.storage.locks import LockRegistry
 
 
-class _NoopPlugins:
-    def boot(self, initial: Registry) -> None:
-        return None
-
-    async def cleanup_failed_setups(self) -> Registry:
-        raise AssertionError("HTTP adapter tests do not run plugin setup cleanup")
-
-    def bind_host(self, runtime: RuntimeState) -> None:
-        return None
-
-    async def shutdown(self) -> None:
-        return None
-
-
 class _NoopDebugLog:
     async def append(self, session_id: SessionId, record: SanitizedRecord) -> None:
         return None
@@ -110,7 +96,6 @@ def _runtime_for(tmp_path: Path, client: httpx.AsyncClient) -> RuntimeState:
         RLock(),
         ConfigurationBinding(stored, select_active(stored), registry),
         client,
-        _NoopPlugins(),
         _NoopDebugLog(),
     )
 

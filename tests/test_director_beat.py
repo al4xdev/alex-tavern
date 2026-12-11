@@ -1,8 +1,8 @@
 """Director beat tests (`roles/director/beat` + `sessions/turn/beat`; S28a 1..6)."""
 
 import json
-from collections.abc import Awaitable, Callable
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -15,12 +15,19 @@ from test_runtime_binding_connections import Store, runtime_for
 from backend_logic.conversation.confidentiality.contracts import REDACTION_MARKER
 from backend_logic.llm.call.contracts import CallError
 from backend_logic.llm.call.contracts import Output as CallOutput
+from backend_logic.roles.director.beat import run as director_beat
+from backend_logic.roles.director.beat.context import run as director_context
+from backend_logic.roles.director.beat.context.contracts import Input as ContextInput
 from backend_logic.roles.director.beat.contracts import (
     HINT_CORRECTION,
     DirectorBeatProposal,
     ModelCall,
-    PhysicalProposal,
 )
+from backend_logic.roles.director.beat.contracts import Input as DirectorInput
+from backend_logic.roles.director.beat.decode import run as director_decode
+from backend_logic.roles.director.beat.decode.contracts import Input as DecodeInput
+from backend_logic.roles.director.beat.schema import run as director_schema
+from backend_logic.roles.director.beat.schema.contracts import Input as SchemaInput
 from backend_logic.roles.director.physical.capture import run as capturing_physical
 from backend_logic.roles.director.physical.capture.contracts import Input as PhysicalCaptureInput
 from backend_logic.roles.director.planning.decisions.capture import run as capturing_decisions
@@ -41,11 +48,9 @@ from backend_logic.sessions.state.history import (
 )
 from backend_logic.sessions.turn.beat import run as running_beat
 from backend_logic.sessions.turn.beat.contracts import Input as BeatRunInput
-from backend_logic.sessions.turn.beat.contracts import SchemaExtension
 from backend_logic.storage.files import JsonValue
 from backend_logic.world.characters.contracts import ActorId, Body, Character, Mind
 from backend_logic.world.fronts.contracts import FrontState, PendingDecision
-from backend_logic.world.perception.scope.contracts import ScopedEvent, SourceIndex
 from backend_logic.world.physical.contracts import DurableState, PassageEntity, PhysicalValue
 from backend_logic.world.scene.contracts import Scene
 
@@ -109,7 +114,6 @@ def _make_state(
         0,
         {cid: deepcopy(c.body) for cid, c in state.characters.items()},
         {cid: c.mind.current_mood for cid, c in state.characters.items()},
-        deepcopy(state.plugin_state),
         {},
         deepcopy(state.dispositions),
         0,
@@ -445,10 +449,21 @@ async def test_redaction_and_isolated_zone_witness_clamping(tmp_path: Path) -> N
     assert res.perception_events[0].witnesses == ()
 
 
-async def test_director_hooks_and_mutation_guard(tmp_path: Path) -> None:
+async def test_schema_and_decoder_wrappers_carry_an_extra_field_the_core_never_sees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """docs/design/plugin-seams.md: context, schema and decode seams of `roles.director.beat`.
+
+    The schema wrapper declares `tone`; the decode wrapper removes it from the admitted
+    document and keeps it for its own plugin before calling the strict core decoder.
+    """
     run = Harness(tmp_path)
     state = _make_state(run)
     received: list[httpx.Request] = []
+    kept: list[JsonValue] = []
+    core_context = director_context.run
+    core_schema = director_schema.run
+    core_decode = director_decode.run
 
     def handle(req: httpx.Request) -> httpx.Response:
         received.append(req)
@@ -458,99 +473,68 @@ async def test_director_hooks_and_mutation_guard(tmp_path: Path) -> None:
         }
         return httpx.Response(200, stream=Bytes(json.dumps(body).encode()))
 
-    async def on_ctx(lines: list[str], _s: SessionState, _t: int) -> list[str]:
-        return [*lines, "PLUGIN-LINE-1"]
+    def context(initial: ContextInput) -> tuple[str, ...]:
+        assert "Ana" in {item.mind.name for item in initial.characters.values()}
+        return ("PLUGIN-LINE-1", *core_context(initial))
 
-    async def on_schema(ext: SchemaExtension, _s: SessionState, _t: int) -> SchemaExtension:
-        ext.properties["tone"] = {"type": "string"}
-        ext.required.append("tone")
-        return ext
+    def schema(initial: SchemaInput) -> dict[str, JsonValue]:
+        document = core_schema(initial)
+        properties, required = document["properties"], document["required"]
+        assert isinstance(properties, dict) and isinstance(required, list)
+        properties["tone"] = {"type": "string"}
+        required.append("tone")
+        return document
 
-    async def on_shadow(ext: SchemaExtension, _s: SessionState, _t: int) -> SchemaExtension:
-        ext.properties["blocking"] = {"type": "string"}
-        return ext
+    def decode(initial: DecodeInput) -> DirectorBeatProposal:
+        document = dict(initial.document)
+        kept.append(document.pop("tone"))
+        return core_decode(replace(initial, document=document))
 
-    async def on_call_wrap(
-        _inner: Callable[[], Awaitable[DirectorBeatProposal]],
-        _s: SessionState,
-        _t: int,
-    ) -> DirectorBeatProposal:
-        return DirectorBeatProposal(
-            next_speakers=[ActorId("C1")],
-            perception_events=[
-                ScopedEvent(
-                    SourceIndex(0),
-                    "observation",
-                    ActorId("C1"),
-                    "Ana glances around.",
-                    (ActorId("C2"),),
-                    1,
-                )
-            ],
-            scene_update=None,
-            mood_updates=None,
-            physical_proposal=PhysicalProposal(0, 0, None, [], [], [], [], []),
-            zone_moves={},
-            zone_link_updates={},
-            decision_requests=[],
-            decision_responses=[],
-            time_skip_ticks=0,
-            time_skip_summary="",
-            manifested_event_index=None,
-            blocking={ActorId("C1"): "hearth"},
-            extensions={},
-        )
-
-    async def on_out_valid(
-        prop: DirectorBeatProposal, _s: SessionState, _t: int
-    ) -> DirectorBeatProposal:
-        prop.next_speakers = [ActorId("C2")]
-        prop.scene_update = {"hook_note": "from-output"}
-        return prop
-
-    async def on_out_invalid(
-        prop: DirectorBeatProposal, _s: SessionState, _t: int
-    ) -> DirectorBeatProposal:
-        prop.next_speakers = [ActorId("C9")]
-        return prop
-
-    async def on_ctx_mutate(lines: list[str], s: SessionState, _t: int) -> list[str]:
-        s.scene.location = "Mutated Tavern"
-        return lines
-
+    monkeypatch.setattr(director_context, "run", context)
+    monkeypatch.setattr(director_schema, "run", schema)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
         runtime = runtime_for(_rt_store(tmp_path), client)
-        res_6a = await running_beat.run(
-            _beat_input(state), call=_caller(runtime), on_context=on_ctx, on_schema=on_schema
-        )
-        assert len(received) == 1 and res_6a.extensions == {"tone": "tense"}
-        wire_body = json.loads(received[0].content)
-        assert "PLUGIN CONTEXT:\n  PLUGIN-LINE-1" in wire_body["messages"][1]["content"]
+        # Schema wrapper alone: the strict core decoder refuses the undeclared field.
+        with pytest.raises(ValueError, match="fields the core schema does not declare"):
+            await running_beat.run(_beat_input(state), call=_caller(runtime))
+        monkeypatch.setattr(director_decode, "run", decode)
+        result = await running_beat.run(_beat_input(state), call=_caller(runtime))
+    assert kept == ["tense"]
+    assert result.next_speakers == [ActorId("C1")]
+    assert not hasattr(result, "extensions")
+    wire_body = json.loads(received[-1].content)
+    assert "PLUGIN CONTEXT:\n  PLUGIN-LINE-1" in wire_body["messages"][1]["content"]
+    wire_schema = wire_body["response_format"]["json_schema"]["schema"]
+    assert wire_schema["properties"]["tone"] == {"type": "string"}
+    assert "tone" in wire_schema["required"]
 
-        with pytest.raises(ValueError, match="shadow"):
-            await running_beat.run(_beat_input(state), call=_caller(runtime), on_schema=on_shadow)
 
-        res_6c = await running_beat.run(
-            _beat_input(state),
-            call=_caller(runtime),
-            on_call=on_call_wrap,
-            on_output=on_out_valid,
-        )
-        assert len(received) == 1
-        assert res_6c.next_speakers == [ActorId("C2")]
-        assert res_6c.scene_update == {"hook_note": "from-output"}
+@pytest.mark.parametrize("speaker", ["C2", "C9"])
+async def test_turn_beat_revalidates_a_wrapped_director_proposal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, speaker: str
+) -> None:
+    """A wrapper of `roles.director.beat.run` (former narrator.call/output) is re-admitted."""
+    run = Harness(tmp_path)
+    state = _make_state(run)
+    received: list[httpx.Request] = []
+    core_beat = director_beat.run
 
-        with pytest.raises(ValueError, match="Invalid canonical Director"):
-            await running_beat.run(
-                _beat_input(state),
-                call=_caller(runtime),
-                on_call=on_call_wrap,
-                on_output=on_out_invalid,
-            )
+    def handle(req: httpx.Request) -> httpx.Response:
+        received.append(req)
+        body: JsonValue = {"choices": [{"message": {"content": json.dumps(_public_payload())}}]}
+        return httpx.Response(200, stream=Bytes(json.dumps(body).encode()))
 
-        with pytest.raises(
-            ValueError, match="Director source operation mutated canonical input state"
-        ):
-            await running_beat.run(
-                _beat_input(state), call=_caller(runtime), on_context=on_ctx_mutate
-            )
+    async def wrapped(initial: DirectorInput, *, call: ModelCall) -> DirectorBeatProposal:
+        proposal = await core_beat(initial, call=call)
+        return replace(proposal, next_speakers=[ActorId(speaker)])
+
+    monkeypatch.setattr(director_beat, "run", wrapped)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        runtime = runtime_for(_rt_store(tmp_path), client)
+        if speaker == "C9":
+            with pytest.raises(ValueError, match="Invalid canonical Director actor reference"):
+                await running_beat.run(_beat_input(state), call=_caller(runtime))
+        else:
+            result = await running_beat.run(_beat_input(state), call=_caller(runtime))
+            assert result.next_speakers == [ActorId("C2")]
+    assert len(received) == 1

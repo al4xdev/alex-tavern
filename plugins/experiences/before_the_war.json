@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "before_the_war",
+  "name": "Before the War",
+  "description": "The default Alex Tavern experience, with character importing, the Creme theme, and suggestions prepared while you read.",
+  "image": "assets/before-the-war.svg",
+  "plugins": [
+    {
+      "id": "dev.alex-tavern.character-converter",
+      "version": null,
+      "config": {}
+    },
+    {
+      "id": "dev.alex-tavern.theme-creme",
+      "version": null,
+      "config": {}
+    },
+    {
+      "id": "dev.alex-tavern.suggestion-preloader",
+      "version": null,
+      "config": {}
+    }
+  ]
+}

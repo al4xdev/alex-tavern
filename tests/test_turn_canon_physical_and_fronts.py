@@ -148,7 +148,6 @@ def _base_proposal(
         time_skip_summary="",
         manifested_event_index=None,
         blocking={},
-        extensions={},
     )
 
 

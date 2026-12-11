@@ -10,17 +10,10 @@ from reader_projection_fakes import projection_case, textless_projection_case
 from session_state_fakes import install_decoder
 
 from backend_frontend.sessions.reader.encode import encode
-from backend_logic.presentation.contracts import OutputContext, OutputTexts
 from backend_logic.sessions.reader.read.run import run
 from backend_logic.sessions.state.contracts import SessionId
 from backend_logic.storage.files import FileStore
 from backend_logic.storage.locks import LockRegistry
-
-
-class IdentityFilter:
-    async def filter(self, initial: OutputTexts, *, context: OutputContext) -> OutputTexts:
-        assert context.state.session_id == "alpha" and context.turn_number == 2
-        return initial
 
 
 @pytest.mark.parametrize("recordless", [False, True])
@@ -41,8 +34,6 @@ async def test_real_wire_encoder_reaches_unmodified_ui_validator(
         SessionId("alpha"),
         store=store,
         locks=locks,
-        output_filter=IdentityFilter(),
-        new_operation_id=lambda: "operation",
     )
     wire = encode(projected)
     # schema33 changes canonical history, not the existing reader row/wire schema.

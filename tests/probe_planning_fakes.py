@@ -13,7 +13,6 @@ from backend_logic.sessions.state.contracts import SessionState
 from backend_logic.sessions.state.history import HistoryRecord, InputHistory, InputRecord
 from backend_logic.sessions.turn.input.contracts import (
     EffectiveObservation,
-    InputContext,
     InputTexts,
     Submission,
     SubmittedObservation,
@@ -59,17 +58,6 @@ def submission(case: Case) -> Submission:
         None,
         None,
     )
-
-
-@dataclass
-class PassThrough:
-    locks: LockRegistry
-    trace: list[str]
-
-    async def filter(self, initial: InputTexts, *, context: InputContext) -> InputTexts:
-        assert self.locks.session(context.state.session_id).locked()
-        self.trace.append("filter")
-        return initial
 
 
 @dataclass

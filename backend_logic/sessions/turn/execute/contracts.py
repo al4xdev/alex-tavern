@@ -1,10 +1,7 @@
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
-from backend_logic.presentation.contracts import OutputFilter
 from backend_logic.roles.character.act.contracts import ModelCall, WhisperGuardSink
-from backend_logic.roles.director.beat.contracts import DirectorBeatProposal
 from backend_logic.roles.director.planning.roteiro.contracts import RoteiroDecisionSink
 from backend_logic.roles.drive.contracts import DriveDecision
 from backend_logic.runtime.config.application.contracts import (
@@ -15,51 +12,17 @@ from backend_logic.runtime.config.application.contracts import (
 )
 from backend_logic.runtime.config.providers.contracts import SentenceCount, TokenCount, WordCount
 from backend_logic.sessions.compaction.automatic.gate.contracts import StatusLog
-from backend_logic.sessions.compaction.complete.contracts import (
-    AfterCommit as CompactionAfterCommit,
-)
 from backend_logic.sessions.compaction.complete.contracts import CompactLog
 from backend_logic.sessions.compaction.contracts import Clock
 from backend_logic.sessions.compaction.prepare.contracts import Compacted, Report
-from backend_logic.sessions.compaction.prepare.preparation.contracts import (
-    BeforeCommit as CompactionBeforeCommit,
-)
-from backend_logic.sessions.state.contracts import SessionId, SessionState
-from backend_logic.sessions.turn.beat.contracts import (
-    NarratorCallHook,
-    NarratorContextHook,
-    NarratorOutputHook,
-    NarratorSchemaHook,
-)
+from backend_logic.sessions.state.contracts import SessionId
 from backend_logic.sessions.turn.canon.contracts import CanonLog
-from backend_logic.sessions.turn.input.contracts import InputFilter, InputObserver, Submission
-from backend_logic.sessions.turn.speakers.contracts import (
-    CharacterCallHook,
-    CharacterOutputHook,
-    SpeechDropSink,
-)
+from backend_logic.sessions.turn.input.contracts import InputObserver, Submission
+from backend_logic.sessions.turn.speakers.contracts import SpeechDropSink
 from backend_logic.world.characters.contracts import ActorId
 from backend_logic.world.fronts.resolution.contracts import StopReason
 
 type AutomaticCompactionSummary = Report | Compacted | None
-
-
-class NarratorResultHook(Protocol):
-    async def __call__(
-        self,
-        state: SessionState,
-        proposal: DirectorBeatProposal,
-        turn_number: int,
-        /,
-    ) -> SessionState: ...
-
-
-class TurnBeforeCommitHook(Protocol):
-    async def __call__(self, state: SessionState, /) -> SessionState: ...
-
-
-class TurnAfterCommitHook(Protocol):
-    async def __call__(self, state: SessionState, /) -> None: ...
 
 
 @dataclass(frozen=True, repr=False)
@@ -90,23 +53,6 @@ class TurnSettings:
     auto_events: AutoEventPolicy
     # Ref runner.player_turn: a forced speaker always means exactly one beat.
     autonomous_burst_max_beats: AutonomousBeatLimit
-
-
-@dataclass(frozen=True, repr=False)
-class TurnHooks:
-    input_filter: InputFilter | None = None
-    output_filter: OutputFilter | None = None
-    narrator_context: NarratorContextHook | None = None
-    narrator_schema: NarratorSchemaHook | None = None
-    narrator_call: NarratorCallHook | None = None
-    narrator_output: NarratorOutputHook | None = None
-    narrator_result: NarratorResultHook | None = None
-    character_call: CharacterCallHook | None = None
-    character_output: CharacterOutputHook | None = None
-    turn_before_commit: TurnBeforeCommitHook | None = None
-    turn_after_commit: TurnAfterCommitHook | None = None
-    compaction_before_commit: CompactionBeforeCommit | None = None
-    compaction_after_commit: CompactionAfterCommit | None = None
 
 
 type DirectorStageName = Literal[
@@ -272,23 +218,17 @@ class Input:
 
 __all__ = [
     "AutomaticCompactionSummary",
-    "Awaitable",
-    "Callable",
     "Clock",
     "EffectiveInputView",
     "Input",
     "ModelCall",
-    "NarratorResultHook",
     "ReaderCharacterResponse",
     "AutonomousBurstRecord",
     "DirectorStageRecord",
     "DriveSchedulerRecord",
-    "TurnAfterCommitHook",
     "TurnBeat",
     "UnansweredPlayerRecord",
     "WitnessClampRecord",
-    "TurnBeforeCommitHook",
-    "TurnHooks",
     "TurnResult",
     "TurnSettings",
     "TurnSinks",

@@ -34,13 +34,12 @@ async def test_real_runs_carry_private_state_without_presenting_it(
     assert alpha.state.characters[ActorId("C1")].mind.knowledge == ["private-a"]
     assert beta.state.character_perspectives[ActorId("C1")].recent_memory == ["private-b"]
     assert alpha.state.history.inputs[0].before.bodies[ActorId("C1")].outfit == "coat"
-    assert alpha.state.history.inputs[0].before.plugins.by_plugin == {
-        "fixture": {"note": "private-a"}
-    }
+    assert alpha.state.history.inputs[0].before.moods == {ActorId("C1"): "calm"}
     assert "private-a" not in repr(alpha)
     assert "private-a" not in repr(alpha.state)
     alpha.state.history.inputs[0].before.bodies[ActorId("C1")].outfit = "changed"
-    alpha.state.plugin_state.by_plugin.clear()
+    alpha.state.characters[ActorId("C1")].mind.knowledge.clear()
+    assert first.state.characters[ActorId("C1")].mind.knowledge == ["private-a"]
     assert first.state.history.inputs[0].before.bodies[ActorId("C1")].outfit == "coat"
     assert store.read_json("sessions/alpha/state.json") == first.document
     again = await reading.run(SessionId("alpha"), store=store, locks=locks)
@@ -66,7 +65,7 @@ async def test_absence_is_completed_without_running_decoder(
 
 
 async def test_real_codec_reads_the_persisted_document(tmp_path: Path) -> None:
-    # No substitute: the actual schema35 record codec (sessions/state/wire) decodes it.
+    # No substitute: the actual schema36 record codec (sessions/state/wire) decodes it.
     store, locks = FileStore(tmp_path), LockRegistry()
     sample = case("alpha", 1, "private")
     store.write_json("sessions/alpha/state.json", sample.document)
@@ -181,10 +180,10 @@ def _record_fields(path: Path, name: str) -> set[str]:
 
 
 def test_internal_grouping_retains_all_fixture_wire_fields() -> None:
-    """Exact schema35 fixture keys per session-schema.md, not a general codec test."""
+    """Exact schema36 fixture keys per session-schema.md, not a general codec test."""
     root = Path(__file__).resolve().parents[1] / "backend_logic/sessions/state"
     sample = case("alpha", 2, "private")
-    assert sample.state.schema_version == sample.document["schema_version"] == 35
+    assert sample.state.schema_version == sample.document["schema_version"] == 36
     grouping = {
         "control": ("player",),
         "direction": ("roteiro",),
@@ -212,6 +211,6 @@ def test_internal_grouping_retains_all_fixture_wire_fields() -> None:
     watcher = before["watcher"]
     assert isinstance(watcher, dict)
     assert set(watcher) == _record_fields(root / "history.py", "WatcherState")
-    assert before["plugins"] == {"fixture": {"note": "private"}}
+    assert "plugins" not in before and "plugin_state" not in sample.document
     assert isinstance(records, list) and isinstance(records[0], dict)
     assert set(records[0]) == _record_fields(root / "history.py", "HistoryRecord")

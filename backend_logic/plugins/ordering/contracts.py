@@ -1,31 +1,34 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from backend_logic.plugins.contracts import PluginId
-from backend_logic.plugins.manifest.contracts import PluginManifest
+from backend_logic.plugins.contracts import Exclusion, PluginId
+from backend_logic.plugins.package.contracts import PluginManifest
 
 
-class PluginOrderingError(ValueError):
-    pass
+@dataclass(frozen=True)
+class Candidate:
+    """An admitted active plugin; `rank` is its activation (Experience) order, lower first."""
+
+    manifest: PluginManifest
+    rank: int
 
 
-class MissingDependencyError(PluginOrderingError):
-    pass
-
-
-class VersionConstraintError(PluginOrderingError):
-    pass
-
-
-class CyclicDependencyError(PluginOrderingError):
-    pass
-
-
-@dataclass(frozen=True, repr=False)
+@dataclass(frozen=True)
 class Input:
-    manifests: tuple[PluginManifest, ...]
-    experience_order: tuple[PluginId, ...] = ()
+    """Candidates have distinct plugin ids (one activation pointer per id).
+
+    `disabled` are active plugins already disabled for this boot before ordering (an invalid
+    package, a boot blame); they are not candidates, and plugins requiring them are excluded
+    as `excluded_requirement` rather than reported as missing.
+    """
+
+    candidates: tuple[Candidate, ...]
+    disabled: frozenset[PluginId]
 
 
-@dataclass(frozen=True, repr=False)
+@dataclass(frozen=True)
 class Output:
-    ordered: tuple[PluginManifest, ...]
+    """`ordered` is plan order (requirements first); every candidate is in exactly one field."""
+
+    ordered: tuple[PluginId, ...]
+    excluded: Mapping[PluginId, Exclusion]

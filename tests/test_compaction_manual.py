@@ -18,7 +18,7 @@ from typing import Self
 import httpx
 import pytest
 from session_state_fakes import case
-from test_compaction_assemble import CREATED, PLUGINS, encode, wire
+from test_compaction_assemble import CREATED, encode, wire
 from test_historian_summary import caller, summary
 from test_runtime_binding_connections import Store, runtime_for
 
@@ -32,7 +32,7 @@ from backend_logic.sessions.compaction.checkpoint.encode import run as checkpoin
 from backend_logic.sessions.compaction.checkpoint.encode.contracts import EncodedCheckpoint
 from backend_logic.sessions.compaction.checkpoint.encode.pipeline import Pipe as CheckpointPipe
 from backend_logic.sessions.compaction.complete import run as completing
-from backend_logic.sessions.compaction.complete.contracts import AfterCommitContext, CompactRecord
+from backend_logic.sessions.compaction.complete.contracts import CompactRecord
 from backend_logic.sessions.compaction.complete.contracts import Input as CompleteInput
 from backend_logic.sessions.compaction.manual import run as compacting
 from backend_logic.sessions.compaction.manual.contracts import Input
@@ -40,9 +40,8 @@ from backend_logic.sessions.compaction.manual.publish import run as manual_publi
 from backend_logic.sessions.compaction.manual.publish.contracts import (
     Input as ManualPublishInput,
 )
-from backend_logic.sessions.compaction.prepare.assemble.contracts import Draft
 from backend_logic.sessions.compaction.prepare.contracts import Compacted, Report
-from backend_logic.sessions.compaction.prepare.preparation.contracts import BeforeCommit, Prepared
+from backend_logic.sessions.compaction.prepare.preparation.contracts import Prepared
 from backend_logic.sessions.compaction.prepare.progress.contracts import Event
 from backend_logic.sessions.compaction.prepare.progress.emitter import Emitter
 from backend_logic.sessions.compaction.prepare.request.contracts import Settings
@@ -59,7 +58,6 @@ from backend_logic.sessions.state.decode.pipeline import Pipe as DecodePipe
 from backend_logic.sessions.state.encode import run as state_encoding
 from backend_logic.sessions.state.encode.contracts import EncodedState
 from backend_logic.sessions.state.encode.pipeline import Pipe as StatePipe
-from backend_logic.sessions.state.extensions import PluginDocuments
 from backend_logic.sessions.state.history import CompactionEntry, HistoryRecord, InputHistory
 from backend_logic.sessions.state.history_encode.contracts import HistoryImage
 from backend_logic.sessions.state.history_encode.pipeline import Pipe as HistoryPipe
@@ -89,7 +87,7 @@ class Vault:
                 assert state is not None and locks.session(state.session_id).locked()
                 token = f"state-{len(vault.states)}"
                 vault.states[token] = deepcopy(state)
-                document = {"schema_version": 35, "token": token, "revision": state.revision}
+                document = {"schema_version": 36, "token": token, "revision": state.revision}
                 self.container.output = EncodedState(json.dumps(document).encode())
                 return self
 
@@ -156,9 +154,12 @@ class Collector:
 class Log:
     def __init__(self) -> None:
         self.entries: list[CompactRecord] = []
+        self.error: BaseException | None = None
 
     def record(self, entry: CompactRecord) -> None:
         self.entries.append(entry)
+        if self.error is not None:
+            raise self.error
 
 
 def session(identity: str, *, turns: int = 10, revision: int = 7) -> SessionState:
@@ -178,14 +179,13 @@ def session(identity: str, *, turns: int = 10, revision: int = 7) -> SessionStat
         ],
     )
     state.story_summary = "OLD"
-    state.plugin_state = PluginDocuments(deepcopy(PLUGINS))
     return state
 
 
 def persist(store: FileStore, vault: Vault, state: SessionState) -> None:
     token = f"seed-{state.session_id}"
     vault.states[token] = deepcopy(state)
-    document: JsonValue = {"schema_version": 35, "token": token, "revision": state.revision}
+    document: JsonValue = {"schema_version": 36, "token": token, "revision": state.revision}
     store.write_json(f"sessions/{state.session_id}/state.json", document)
 
 
@@ -193,10 +193,6 @@ def disk(store: FileStore, vault: Vault, identity: str) -> SessionState:
     document = store.read_json(f"sessions/{identity}/state.json")
     assert isinstance(document, dict) and isinstance(document["token"], str)
     return vault.states[document["token"]]
-
-
-async def keep(draft: Draft) -> Draft:
-    return draft
 
 
 def refuse(write: Write) -> None:
@@ -208,8 +204,8 @@ def clock() -> str:
 
 
 @dataclass(frozen=True)
-class HookView:
-    """What the after-commit step could see (spec case 2)."""
+class CompletionView:
+    """What a wrapper of `compaction.complete.run` sees around the core run (spec case 2)."""
 
     revision_on_disk: int
     logged: int
@@ -227,25 +223,15 @@ class Harness:
         self.vault.install(monkeypatch, self.locks)
         self.sink = Collector()
         self.log = Log()
-        self.contexts: list[AfterCommitContext] = []
-        self.views: list[HookView] = []
-        self.hook_error: BaseException | None = None
         self.received: list[httpx.Request] = []
 
-    async def after_commit(self, context: AfterCommitContext) -> None:
-        identity = context.state.session_id
-        self.contexts.append(context)
-        self.views.append(
-            HookView(
-                disk(self.store, self.vault, identity).revision,
-                len(self.log.entries),
-                any(item.stage == "completed" for item in self.sink.events),
-                self.locks.session(identity).locked(),
-            )
+    def view(self, identity: str) -> CompletionView:
+        return CompletionView(
+            disk(self.store, self.vault, identity).revision,
+            len(self.log.entries),
+            any(item.stage == "completed" for item in self.sink.events),
+            self.locks.session(identity).locked(),
         )
-        context.state.story_summary = "MUTATED BY HOOK"
-        if self.hook_error is not None:
-            raise self.hook_error
 
     def seed(self, state: SessionState) -> None:
         persist(self.store, self.vault, state)
@@ -256,7 +242,6 @@ class Harness:
         identity: str,
         *,
         reply: Callable[[httpx.Request], httpx.Response] | None = None,
-        before_commit: BeforeCommit = keep,
     ) -> Report | Compacted:
         def handle(item: httpx.Request) -> httpx.Response:
             self.received.append(item)
@@ -269,8 +254,6 @@ class Harness:
                 store=self.store,
                 locks=self.locks,
                 call=call,
-                before_commit=before_commit,
-                after_commit=self.after_commit,
                 log=self.log,
                 encode=encode,
                 clock=clock,
@@ -312,7 +295,6 @@ async def test_manual_compaction_publishes_checkpoint_then_state_and_completes(
     assert [item.turn_number for item in published.history.inputs] == [6, 7, 8, 9, 10]
     assert published.history.compacted_through == 5
     assert published.story_summary == "NEW SUMMARY"
-    assert published.plugin_state.by_plugin == PLUGINS
     assert published.compaction_stack == [
         CompactionEntry("c000001", None, "manual", CREATED, 6, 10, 8)
     ]
@@ -326,19 +308,31 @@ async def test_manual_compaction_publishes_checkpoint_then_state_and_completes(
     assert len(run.received) == 1
 
 
-async def test_after_commit_sees_the_durable_state_under_the_lock_before_completed(
+async def test_completion_seam_runs_after_the_durable_state_under_the_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """`compaction.complete.run` is the former compaction.after_commit seam."""
     run = Harness(tmp_path, monkeypatch)
     run.seed(session(SID))
+    views: list[CompletionView] = []
+    seen: list[CompleteInput] = []
+    core = completing.run
+
+    async def wrapped(initial: CompleteInput, *, log: Log, emitter: Emitter) -> Compacted:
+        seen.append(initial)
+        views.append(run.view(initial.state.session_id))
+        result = await core(initial, log=log, emitter=emitter)
+        views.append(run.view(initial.state.session_id))
+        initial.state.story_summary = "MUTATED AFTER COMMIT"
+        return result
+
+    monkeypatch.setattr(completing, "run", wrapped)
     out = await run.compact(SID)
     assert isinstance(out, Compacted)
-    (context,) = run.contexts
-    # Source keys game, cutoff, evicted, result; `evicted` is a record count.
-    assert (context.cutoff, context.evicted, context.result) == (6, 5, out)
-    assert context.result is out and context.state.revision == 8
-    assert run.views == [HookView(8, 1, False, True)]
-    # The hook's mutation of its detached copy is never saved (Source: never re-saved).
+    (initial,) = seen
+    assert initial.result is out and initial.state.revision == 8
+    assert views == [CompletionView(8, 0, False, True), CompletionView(8, 1, True, True)]
+    # A post-commit change to the published candidate is never saved (Source: never re-saved).
     assert disk(run.store, run.vault, SID).story_summary == "NEW SUMMARY"
 
 
@@ -347,7 +341,7 @@ async def test_failure_after_commit_is_not_a_failed_compaction(
 ) -> None:
     run = Harness(tmp_path, monkeypatch)
     run.seed(session(SID))
-    run.hook_error = RuntimeError("plugin runtime gave up")
+    run.log.error = RuntimeError("log sink gave up")
     with pytest.raises(RuntimeError, match="gave up") as caught:
         await run.compact(SID)
     assert "do not replay" in caught.value.__notes__[0]
@@ -375,7 +369,7 @@ async def test_refusal_before_the_state_write_reports_failed_and_keeps_the_check
     assert run.sink.trace()[-2:] == [("committing", 1, 1), ("failed", 1, 1)]
     assert run.sink.events[-1].error_type == "RuntimeError"
     assert run.sink.events[-1].sequence == 7
-    assert run.log.entries == [] and run.contexts == []
+    assert run.log.entries == []
 
 
 async def test_refusal_before_the_checkpoint_write_writes_nothing(
@@ -493,7 +487,6 @@ async def test_automatic_preparer_returns_the_whole_prepared_compaction(
             Settings(RecentTurnCount(200), TokenCount(8192), TokenCount(300)),
             store=run.store,
             call=caller(runtime_for(Store(tmp_path), client), []),
-            before_commit=keep,
             encode=encode,
             clock=clock,
         )
@@ -510,11 +503,6 @@ async def test_automatic_preparer_returns_the_whole_prepared_compaction(
     published = deepcopy(state)
     published.compaction_stack = [out.assembled.state.entry]
     emitted = Collector()
-    seen: list[AfterCommitContext] = []
-
-    async def observe(context: AfterCommitContext) -> None:
-        seen.append(context)
-
     done = await completing.run(
         CompleteInput(
             published,
@@ -524,11 +512,9 @@ async def test_automatic_preparer_returns_the_whole_prepared_compaction(
             out.total_units,
         ),
         log=run.log,
-        after_commit=observe,
         emitter=Emitter("c000001", emitted),
     )
     assert done is out.assembled.result
-    assert [(item.cutoff, item.evicted) for item in seen] == [(6, 5)]
     assert run.log.entries == [
         CompactRecord(
             SessionId(SID),
@@ -553,7 +539,7 @@ async def test_manual_binding_refuses_a_candidate_without_one_revision_advance(
     entry = CompactionEntry("c000001", None, "manual", CREATED, 6, 10, 8)
     state.compaction_stack = [entry]
     checkpoint = Checkpoint(
-        5,
+        6,
         "c000001",
         None,
         "manual",
@@ -567,7 +553,6 @@ async def test_manual_binding_refuses_a_candidate_without_one_revision_advance(
         "",
         "",
         "",
-        [],
     )
     async with run.locks.session(SID):
         with pytest.raises(PublicationError) as caught:

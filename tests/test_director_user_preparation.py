@@ -7,7 +7,7 @@ from typing import Literal
 import pytest
 from local_capture_fakes import LocalCase, local_state, physical_case
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.roles.director.local.window.unbounded import run as windowing
 from backend_logic.roles.director.local.window.unbounded.pipeline import Pipe as WindowPipe
@@ -45,9 +45,7 @@ async def captured_input(
     async with locks.session(state.session_id):
         prepared = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(physical_case(case))))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s9-leaves",
         )
         draft = drafting.run(DraftInput(prepared, None))
         captured = system.run(draft).captured

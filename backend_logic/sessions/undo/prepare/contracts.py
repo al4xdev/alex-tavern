@@ -21,7 +21,7 @@ class UndoDraft:
     candidate: SessionState
     removed_turn_number: int
     removed_records: int
-    # Before/after hooks and one revision advance/publication belong to the parent.
+    # The candidate/committed seams, one revision advance and publication: the parent.
 
 
 type Output = NoUndo | UndoDraft

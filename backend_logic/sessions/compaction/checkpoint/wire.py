@@ -1,18 +1,16 @@
-"""Checkpoint schema5 record codec: 15 keys in the Source field order (S18).
+"""Checkpoint schema6 record codec: the Source field order (S18) minus the Source
+`plugin_state_delta`, removed with session schema36.
 
-`before_history` uses the same history codec as the session document. Plugin deltas are
-the only opaque JSON (plugin-owned values), detached on both sides. Shape only: metadata,
-hashes and parent chain are checked by `checkpoint/admit`.
+`before_history` uses the same history codec as the session document. Shape only:
+metadata, hashes and parent chain are checked by `checkpoint/admit`.
 """
-
-from copy import deepcopy
 
 from backend_logic.storage.files import JsonValue
 from backend_logic.storage.wire import Fields, WireError
 
 from ...state.wire import Wire
 from ...state.wire.history import decode_history, encode_history
-from .contracts import Checkpoint, PluginDelta
+from .contracts import Checkpoint
 
 CHECKPOINT = (
     "schema_version",
@@ -29,20 +27,7 @@ CHECKPOINT = (
     "before_story_summary_hash",
     "after_history_hash",
     "after_story_summary_hash",
-    "plugin_state_delta",
 )
-DELTA = ("path", "before_exists", "before", "after_exists", "after")
-
-
-def _delta(value: JsonValue, path: str) -> PluginDelta:
-    fields = Fields(value, path, DELTA)
-    return PluginDelta(
-        fields.string("path"),
-        fields.boolean("before_exists"),
-        deepcopy(fields.value("before")),
-        fields.boolean("after_exists"),
-        deepcopy(fields.value("after")),
-    )
 
 
 def decode_checkpoint(value: JsonValue, path: str) -> Checkpoint:
@@ -67,10 +52,6 @@ def decode_checkpoint(value: JsonValue, path: str) -> Checkpoint:
         fields.string("before_story_summary_hash"),
         fields.string("after_history_hash"),
         fields.string("after_story_summary_hash"),
-        [
-            _delta(item, f"{fields.at('plugin_state_delta')}[{index}]")
-            for index, item in enumerate(fields.array("plugin_state_delta"))
-        ],
     )
 
 
@@ -90,14 +71,4 @@ def encode_checkpoint(value: Checkpoint) -> Wire:
         "before_story_summary_hash": value.before_story_summary_hash,
         "after_history_hash": value.after_history_hash,
         "after_story_summary_hash": value.after_story_summary_hash,
-        "plugin_state_delta": [
-            {
-                "path": item.path,
-                "before_exists": item.before_exists,
-                "before": deepcopy(item.before),
-                "after_exists": item.after_exists,
-                "after": deepcopy(item.after),
-            }
-            for item in value.plugin_state_delta
-        ],
     }

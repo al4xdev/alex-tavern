@@ -156,7 +156,5 @@ def test_history_crosses_actual_identity_and_message_wire_without_private_rows(
         )
     )
     # Private historical snapshots and undo metadata do not decide prompt retention.
-    initial.history.inputs[0].before.plugins.by_plugin["fixture"] = {
-        "note": "different-private-undo"
-    }
+    initial.history.inputs[0].before.scene.physical_facts["undo"] = "different-private-undo"
     assert run(initial) == text

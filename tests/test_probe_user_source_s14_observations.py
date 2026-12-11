@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from local_capture_fakes import LocalCase, local_state, physical_case
 from physical_capture_fakes import baseline
-from probe_planning_fakes import Observer, PassThrough, submission
+from probe_planning_fakes import Observer, submission
 
 from backend_logic.llm.request.contracts import Message
 from backend_logic.roles.director.prompts.user.tail import run as rendering
@@ -96,9 +96,7 @@ async def test_actual_s14_tail_and_messages(
     async with lock:
         initial = await preparing.run(
             PrepareInput(state, checking.run(submission(baseline(physical_case(case))))),
-            input_filter=PassThrough(locks, trace),
             observer=Observer(locks, trace),
-            new_operation_id=lambda: "synthetic-s14-observation",
         )
         draft = drafting.run(DraftInput(initial, None))
         draft_before = deepcopy(draft)
@@ -127,7 +125,7 @@ async def test_actual_s14_tail_and_messages(
         assert prepared.system.system == system
         assert result.messages == (Message("system", system), Message("user", "\n".join(expected)))
         assert state == before and draft == draft_before
-        assert lock.locked() and trace == ["submitted", "filter", "effective"]
+        assert lock.locked() and trace == ["submitted", "effective"]
         probe: Probe = DraftProbe(draft)
         assert probe.build() == result.messages
         assert probing.run(draft).prompt == probe_tail.prompt

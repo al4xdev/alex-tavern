@@ -1,4 +1,9 @@
-"""End-to-end player turn orchestration tests (S28e2)."""
+"""End-to-end player turn orchestration tests (S28e2).
+
+The former turn hooks are seams (docs/design/plugin-seams.md): `turn.moods`,
+`turn.candidate`, `turn.committed` and `turn.present.output`; tests install stand-in
+wrappers there the way a Plugins 2 wrap would.
+"""
 
 import json
 from dataclasses import dataclass, replace
@@ -7,15 +12,13 @@ from typing import cast
 
 import httpx
 import pytest
-from test_character_queue_and_suggestions import _caller, _snap, _SuffixFilter
+from test_character_queue_and_suggestions import _caller, _snap
 from test_compaction_manual import SID
 from test_compaction_restore import Harness
 from test_director_beat import _make_state
 from test_llm_exchange_connections import Bytes
 from test_runtime_binding_connections import Store, runtime_for
 
-from backend_logic.presentation.contracts import OutputContext, OutputTexts
-from backend_logic.roles.director.beat.contracts import DirectorBeatProposal
 from backend_logic.runtime.config.application.contracts import (
     AutoEventPolicy,
     AutonomousBeatLimit,
@@ -28,15 +31,20 @@ from backend_logic.sessions.compaction.prepare.contracts import Compacted
 from backend_logic.sessions.errors import SessionNotFoundError
 from backend_logic.sessions.state.contracts import SessionId, SessionState
 from backend_logic.sessions.state.history import HistoryRecord, InputHistory, InputRecord
+from backend_logic.sessions.turn.candidate import run as turn_candidate
+from backend_logic.sessions.turn.committed import run as turn_committed
 from backend_logic.sessions.turn.execute.contracts import (
     EffectiveInputView,
-    TurnHooks,
+    TurnBeat,
     TurnResult,
     TurnSettings,
 )
 from backend_logic.sessions.turn.execute.contracts import Input as ExecuteInput
 from backend_logic.sessions.turn.execute.run import run as execute_turn
 from backend_logic.sessions.turn.input.contracts import InputTexts, Submission
+from backend_logic.sessions.turn.moods import run as turn_moods
+from backend_logic.sessions.turn.moods.contracts import Input as MoodsInput
+from backend_logic.sessions.turn.present.output import run as turn_output
 from backend_logic.storage.files import JsonValue
 from backend_logic.world.characters.contracts import ActorId, Body, Character, Mind
 from backend_logic.world.characters.perspective import PersonView, Perspective
@@ -86,6 +94,11 @@ def _rt_store(tmp_path: Path, name: str = "rt") -> Store:
 
 def _clock() -> str:
     return "2026-01-01T00:00:00+00:00"
+
+
+def _operation_id() -> str:
+    # The turn retains its presentation under this id (`presentation.retry`).
+    return "0" * 32
 
 
 def _new_op() -> str:
@@ -241,14 +254,38 @@ def _narrator_payload(
     }
 
 
+def _suffixed(text: str, suffix: str) -> str:
+    return f"{text}{suffix}" if text.strip() else text
+
+
 @dataclass
-class _RecordingOutputFilter:
-    inner: _SuffixFilter
+class _RecordingOutput:
+    """A wrapper at `turn.present.output`, the former engine.output for "turn"."""
+
+    suffix: str
     hook_order: list[str]
 
-    async def filter(self, initial: OutputTexts, *, context: OutputContext) -> OutputTexts:
+    async def run(self, initial: TurnResult) -> TurnResult:
         self.hook_order.append("engine.output")
-        return await self.inner.filter(initial, context=context)
+        view = initial.effective_input
+        return replace(
+            initial,
+            narration=_suffixed(initial.narration, self.suffix),
+            beats=[
+                TurnBeat(
+                    _suffixed(beat.narration, self.suffix),
+                    beat.character_responses,
+                    beat.next_speakers,
+                    beat.turn_number,
+                )
+                for beat in initial.beats
+            ],
+            effective_input=None
+            if view is None
+            else EffectiveInputView(
+                *(_suffixed(text, self.suffix) for text in (view.speech, view.thought, view.action))
+            ),
+        )
 
 
 async def test_validation_errors_and_missing_session(tmp_path: Path) -> None:
@@ -278,7 +315,7 @@ async def test_validation_errors_and_missing_session(tmp_path: Path) -> None:
                 locks=run.locks,
                 call=call,
                 clock=_clock,
-                new_operation_id=_new_op,
+                new_operation_id=_operation_id,
             )
 
         # 1b: skip with speech
@@ -293,7 +330,7 @@ async def test_validation_errors_and_missing_session(tmp_path: Path) -> None:
                 locks=run.locks,
                 call=call,
                 clock=_clock,
-                new_operation_id=_new_op,
+                new_operation_id=_operation_id,
             )
 
         # 1c: missing session
@@ -308,13 +345,15 @@ async def test_validation_errors_and_missing_session(tmp_path: Path) -> None:
                 locks=run.locks,
                 call=call,
                 clock=_clock,
-                new_operation_id=_new_op,
+                new_operation_id=_operation_id,
             )
 
     assert wire_calls == 0
 
 
-async def test_happy_turn_end_to_end_publish_and_reader_projection(tmp_path: Path) -> None:
+async def test_happy_turn_end_to_end_publish_and_reader_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Harness(tmp_path)
     state = _setup_state(run)
     run.write(state)
@@ -353,28 +392,28 @@ async def test_happy_turn_end_to_end_publish_and_reader_projection(tmp_path: Pat
 
     hook_order: list[str] = []
     after_commit_revision: list[int] = []
+    core_moods = turn_moods.run
 
-    async def on_narrator_result(
-        cur_state: SessionState, _proposal: DirectorBeatProposal, _turn: int
-    ) -> SessionState:
+    async def on_narrator_result(initial: MoodsInput) -> SessionState:
         hook_order.append("narrator.result")
-        return cur_state
+        return await core_moods(initial)
 
     async def on_before_commit(cur_state: SessionState) -> SessionState:
         hook_order.append("turn.before_commit")
+        assert cur_state.revision == 0  # The single advance happens after this seam.
         return cur_state
 
-    async def on_after_commit(_cur_state: SessionState) -> None:
+    async def on_after_commit(cur_state: SessionState) -> None:
         hook_order.append("turn.after_commit")
-        disk_state = run.read()
-        after_commit_revision.append(disk_state.revision)
+        assert run.locks.session(cur_state.session_id).locked()
+        after_commit_revision.append(run.read().revision)
+        # A detached copy: this change is neither saved nor presented.
+        cur_state.characters.pop(ActorId("C2"))
 
-    hooks = TurnHooks(
-        narrator_result=on_narrator_result,
-        turn_before_commit=on_before_commit,
-        turn_after_commit=on_after_commit,
-        output_filter=_RecordingOutputFilter(_SuffixFilter(" [engine-out]"), hook_order),
-    )
+    monkeypatch.setattr(turn_moods, "run", on_narrator_result)
+    monkeypatch.setattr(turn_candidate, "run", on_before_commit)
+    monkeypatch.setattr(turn_committed, "run", on_after_commit)
+    monkeypatch.setattr(turn_output, "run", _RecordingOutput(" [engine-out]", hook_order).run)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
         result: TurnResult = await execute_turn(
@@ -393,8 +432,7 @@ async def test_happy_turn_end_to_end_publish_and_reader_projection(tmp_path: Pat
             locks=run.locks,
             call=_caller(runtime_for(_rt_store(tmp_path), client)),
             clock=_clock,
-            new_operation_id=_new_op,
-            hooks=hooks,
+            new_operation_id=_operation_id,
         )
 
     assert wire_schemas == ["narrator_turn", "prose_narration", "character_response"]
@@ -416,10 +454,11 @@ async def test_happy_turn_end_to_end_publish_and_reader_projection(tmp_path: Pat
     assert result.next_speakers == [ActorId("C2")]
     assert len(result.character_responses) == 1
     assert result.character_responses[0].character_id == ActorId("C2")
+    assert ActorId("C2") in reloaded.characters
     assert result.character_responses[0].thought is None
     assert "SECRET-THOUGHT-BRUNO-PRIVATE" not in repr(result)
     assert result.narration.endswith(" [engine-out]")
-    # Ref OutputProjection: engine.output also reaches effective_input/{field} leaves.
+    # The output seam receives the whole projected result, effective_input included.
     assert result.effective_input == EffectiveInputView(
         "Boa noite, Bruno. [engine-out]", "Preciso observar o estranho. [engine-out]", ""
     )
@@ -427,7 +466,9 @@ async def test_happy_turn_end_to_end_publish_and_reader_projection(tmp_path: Pat
     assert len(result.beats) == 1 and result.beats[0].narration == result.narration
 
 
-async def test_late_hook_mutation_rejected_without_commit(tmp_path: Path) -> None:
+async def test_late_hook_mutation_rejected_without_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = Harness(tmp_path)
     state = _setup_state(run)
     run.write(state)
@@ -452,13 +493,11 @@ async def test_late_hook_mutation_rejected_without_commit(tmp_path: Path) -> Non
         nonlocal after_commit_called
         after_commit_called = True
 
-    hooks = TurnHooks(
-        turn_before_commit=mutating_before_commit,
-        turn_after_commit=on_after_commit,
-    )
+    monkeypatch.setattr(turn_candidate, "run", mutating_before_commit)
+    monkeypatch.setattr(turn_committed, "run", on_after_commit)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-        with pytest.raises(ValueError, match="Late hook mutated admitted physical/front state"):
+        with pytest.raises(ValueError, match="pre-commit stage mutated admitted protected state"):
             await execute_turn(
                 ExecuteInput(
                     SessionId(SID),
@@ -469,8 +508,7 @@ async def test_late_hook_mutation_rejected_without_commit(tmp_path: Path) -> Non
                 locks=run.locks,
                 call=_caller(runtime_for(_rt_store(tmp_path), client)),
                 clock=_clock,
-                new_operation_id=_new_op,
-                hooks=hooks,
+                new_operation_id=_operation_id,
             )
 
     reloaded = run.read()
@@ -525,7 +563,7 @@ async def test_whisper_turn_privacy_and_automatic_compaction_trigger(tmp_path: P
             locks=run_a.locks,
             call=_caller(runtime_for(_rt_store(tmp_path, "rt_a"), client)),
             clock=_clock,
-            new_operation_id=_new_op,
+            new_operation_id=_operation_id,
         )
 
     saved_a = run_a.read()
@@ -581,7 +619,7 @@ async def test_whisper_turn_privacy_and_automatic_compaction_trigger(tmp_path: P
             locks=run_b.locks,
             call=_caller(runtime_for(_rt_store(tmp_path, "rt_b"), client)),
             clock=_clock,
-            new_operation_id=_new_op,
+            new_operation_id=_operation_id,
         )
 
     assert wire_schemas_b == [
