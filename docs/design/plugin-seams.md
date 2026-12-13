@@ -225,6 +225,27 @@ presentation seam, so a wrapper's change here survives a presentation retry.
 registers each through `providers.register`, so a later entry with the same name replaces an
 earlier one in place. Wrap it to add or replace a provider; the core keeps no other list.
 
+A provider is one object implementing the config, request, credential and extraction ports
+of `runtime.providers.contracts.Provider`; the official provider plugins (`plugins/openrouter_provider`,
+`plugins/grok_supergrok`, `plugins/codex_oauth`) use these ports unchanged, with no core edit:
+
+- Secrets: a static key is a declared `secret_fields` entry, owned by core config (redacted on
+  `/config`, blank submission keeps the stored value) and reaching `resolve` only through the
+  admitted `TargetConfiguration`. OAuth providers declare no secret field (so no API-key
+  fallback exists) and keep their grant in the plugin's storage space
+  (`backend_logic.plugins.space`), never in config.
+- Recovery: `resolve` may return `refreshable=True` credentials. The logical call spends its
+  single recovery either on a generation 401 or on `CredentialRejectedError` raised by
+  `resolve` (for example a catalog 401 before generation) and then calls `resolve` again with
+  `rejected`; the provider rotates exactly that generation, without its own retry loop.
+- Streaming: `prepare` returns `envelope="sse"` and `extract` receives the framed events.
+- Control plane: an OAuth provider's owner routes join `backend_frontend.http.extensions`
+  (mounted at `/plugins/<id>`, behind the Origin + `X-Tavern-Token` guard). The provider and
+  the router are produced by separate core runs, so the plugin keeps one process-wide owner of
+  its rotating grant (one per credential file, created on first use); the router's FastAPI
+  `lifespan` (merged into the application's by `include_router`) closes it at shutdown, which
+  stops pending authorization but keeps the persisted grant.
+
 ## Notes and known gaps
 
 - The HTTP adapter maps every `BoundaryError` to the Source wire (main.py 194-206): 503
@@ -235,5 +256,5 @@ earlier one in place. Wrap it to add or replace a provider; the core keeps no ot
   already published. This is the Source behavior (`committed=operation == "turn"` in
   `_present_output`), kept as the oracle: the frontend treats them as a failed read and
   reloads the view; nothing is retained for them.
-- Prerequisites the platform still provides (not created here): `backend_frontend.http.extensions`
-  and `backend_logic.commands.registry` (`docs/design/plugins2.md` section 4).
+- Router and command seams: `backend_frontend.http.extensions` and
+  `backend_logic.commands.registry` (`docs/design/plugins2.md` section 4).

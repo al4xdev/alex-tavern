@@ -27,9 +27,7 @@ line-length = 100
 # Planning records (`.plan/`, legacy `plans/` and `.plans/`) are tracked documents and
 # one-off analysis scripts whose output a task file cites; editing them would break that
 # record, so they stay outside the lint/format gate, as in the original repository.
-# `.ci-cd/` packages the replaced backend for Android/Docker (it imports `src.*`); delivery
-# is not reconstructed yet, so it is kept untouched as a record until that work replaces it.
-extend-exclude = [".data", ".dumps", ".plan", "plans", ".plans", ".ci-cd"]
+extend-exclude = [".data", ".dumps", ".plan", "plans", ".plans"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM"]
@@ -164,7 +162,8 @@ module = [
 disallow_any_expr = true
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+# `tools` holds the owner tool scripts, which import their sibling modules directly.
+pythonpath = [".", "tools"]
 testpaths = ["tests"]
 addopts = "-ra --tb=short -m 'not llm'"
 asyncio_mode = "auto"

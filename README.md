@@ -14,13 +14,23 @@ read [AGENTS.md](AGENTS.md), the [design guide](docs/design/vertical-pipelines.m
 - `backend_frontend/`: HTTP adaptation (`http/`) and the browser assets (`static/`). It calls the
   logical public entrypoints; it does not implement domain behavior.
 
-Start a local server (configuration, sessions and logs live under `ROLEPLAY_DATA_DIR`, default
-`.data/`):
+Start locally with `./start.sh` (POSIX sh; needs uv). The first run installs (`uv sync`, then
+boots once to activate the bundled default Experience and write configuration defaults) and
+creates `.installed`; later runs start directly. Configuration, sessions, plugins and logs live
+under `ROLEPLAY_DATA_DIR` (default `.data/`).
 
 ```sh
-uv sync
-HOST=127.0.0.1 PORT=8000 .venv/bin/python -m backend_frontend.http.server
+./start.sh                                  # install if needed, serve on 0.0.0.0:8889
+./start.sh --host 127.0.0.1 --port 9000
+./start.sh --install                        # install only
+./start.sh --docker                         # pull and run the published image (data dir mounted)
 ```
+
+`start.sh` runs `python -m backend_frontend.http.supervisor`, which relaunches the server child
+on exit 75 (plugin/Experience restart) and 76 (boot retry after a plugin blame); the server reads
+`HOST`/`PORT`. Delivery also includes the `Dockerfile` (same supervisor, port 8889, `/app/.data`
+volume), `.github/workflows` with their composite actions in `.ci-cd/` (test gates below, GHCR
+image, Android APK) and the Chaquopy shell in [.ci-cd/android](.ci-cd/android/README.md).
 
 ## Parity with the original
 
@@ -37,9 +47,11 @@ Known gaps, outside that parity:
   official plugins are being rebuilt under the approved "Plugins 2" design. The old hook SDK is
   gone from the core; plugins wrap the seams listed in
   [docs/design/plugin-seams.md](docs/design/plugin-seams.md).
-- Delivery: `start.sh`, `Dockerfile` and the Android packaging still target the replaced backend.
-- Owner tooling: the debug MCP server, playtest harness and plugin hub CLI were not
-  reconstructed.
+- Android: the packaging is retargeted but does not build yet: the HTTP layer needs pydantic 2,
+  and no Android wheel of its native `pydantic-core` is available for Python 3.14.
+- Owner tooling: the debug MCP server, replay, playtest, transcript, memory-analysis, cache-probe
+  and plugin hub tools are rebuilt over the current API, journal and state codecs
+  ([tools/README.md](tools/README.md)); the acceptance batteries and the watcher experiment are not.
 
 ## Development
 
@@ -48,7 +60,7 @@ read or write the real `.data/` and never call a real provider.
 
 ```sh
 uvx ruff check . && uvx ruff format --check .
-.venv/bin/mypy backend_logic backend_frontend tests tools/parity
+.venv/bin/mypy backend_logic backend_frontend tests tools/parity tools/*.py
 .venv/bin/pytest -q
 ```
 

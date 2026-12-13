@@ -6,6 +6,16 @@
   "image": "assets/clean-writing.gif",
   "plugins": [
     {
+      "id": "dev.alex-tavern.scope",
+      "version": null,
+      "config": {}
+    },
+    {
+      "id": "dev.alex-tavern.model",
+      "version": null,
+      "config": {}
+    },
+    {
       "id": "dev.alex-tavern.grammar-tools",
       "version": null,
       "config": {}

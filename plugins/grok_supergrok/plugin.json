@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "id": "grok-supergrok",
+  "namespace": "grok_supergrok",
+  "name": "Grok · SuperGrok OAuth",
+  "description": "Experimental SuperGrok OAuth device authorization with server-only rotating credentials, native xAI Responses transport and no API-key fallback.",
+  "license": "MIT",
+  "version": "0.2.0",
+  "authors": [
+    "Alex Tavern maintainers"
+  ],
+  "requires": [],
+  "permissions": [
+    "network",
+    "storage.write",
+    "provider.register",
+    "routes",
+    "frontend.provider.register"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.grok_supergrok",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.runtime.providers.builtin",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_frontend.http.extensions",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ],
+  "frontend": {
+    "entry": "frontend/index.js"
+  }
+}

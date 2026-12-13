@@ -6,6 +6,16 @@
   "image": "assets/before-the-war.svg",
   "plugins": [
     {
+      "id": "dev.alex-tavern.scope",
+      "version": null,
+      "config": {}
+    },
+    {
+      "id": "dev.alex-tavern.model",
+      "version": null,
+      "config": {}
+    },
+    {
       "id": "dev.alex-tavern.character-converter",
       "version": null,
       "config": {}

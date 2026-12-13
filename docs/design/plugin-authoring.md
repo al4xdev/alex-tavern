@@ -140,8 +140,9 @@ are dropped when the operation closes. `viewer` is the controlled character: pro
 knowledge that must never reach model-facing or reader text. plugin-seams.md section "Carrying
 an extra Director field" is a worked example.
 
-The other Day-0 prerequisites of plugins2.md section 5 (`dev.alex-tavern.model`,
-`dev.alex-tavern.language`) are not in `plugins/` yet.
+The other Day-0 prerequisites of plugins2.md section 5 live beside it: `plugins/model`
+(`call_json(Request(...), plugin_id=...)` from `backend_logic.extensions.model`) and
+`plugins/language` (`configured()`).
 
 ## 6. Frontend entry
 
@@ -150,7 +151,10 @@ exports `activate(sdk)`. The plugin runtime (`backend_frontend/static/plugin-run
 imports it once per loaded plugin and passes a frozen SDK: `pluginId`, `api`, `request(path,
 options)` (to `/plugins/<id><path>`), `registerProviderAdapter`, `registerAction`,
 `registerCommandResultRenderer`, `registerAppEntry`, `mount(slot, element)`, `ui`, `observe`
-and `unsafe`. Read that file for the current surface. Provider configuration and secrets stay
+and `unsafe`, plus `hook(name, handler)` for the frontend hooks the core still runs:
+`session.state`, `app.ready`, `turn.input`, `turn.output` and `setup.charCardHead` (see
+`runHook` call sites in `app.js`, `composer.js`, `setup.js`). Read that file for the current
+surface. Provider configuration and secrets stay
 server-owned; never put them in browser storage.
 
 ## 7. Compiled workspace

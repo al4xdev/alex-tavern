@@ -2,19 +2,25 @@
 
 The Android shell embeds the canonical FastAPI application with Chaquopy and
 serves the normal frontend from `http://127.0.0.1:8889/`. It does not maintain
-an Android-specific backend or frontend copy.
+an Android-specific backend or frontend copy: Gradle stages the repository's
+`backend_logic/`, `backend_frontend/` and bundled `plugins/` catalog, and
+`android_runner.start_server` runs the same plugin boot and server entry as
+`backend_frontend.http.boot`. There is no supervisor process on Android; a
+plugin restart goes through `RestartActivity` (`android-bridge.js`), and a
+plugin blamed at boot is excluded on the next app launch.
+
+**Current blocker.** The rebuilt HTTP layer requires pydantic 2, whose
+`pydantic-core` is native; no Android cp314 wheel was available from the
+Chaquopy repository or PyPI when the packaging was retargeted, so the Chaquopy
+pip step fails until one exists or the HTTP DTOs stop depending on it.
 
 ## Reproducible local build
 
-From the repository root:
-
-```bash
-.claude/skills/android-apk-lab/scripts/build-debug-apk.sh
-```
-
-The helper builds its toolchain in Docker, keeps SDK and Gradle caches under
-the ignored `.ci-cd/android/.local/` directory, stamps `src/version.txt` with
-the source commit, and produces both:
+The original repository's `android-apk-lab` helper (not reconstructed here)
+builds the toolchain image from `Dockerfile.build`, installs the Android SDK
+(platform 36, build-tools 36.0.0) under the ignored `.ci-cd/android/.local/`
+directory and runs `gradle assembleDebug bundleDebug` in that image with
+`.ci-cd/android` as the working directory. It produces both:
 
 - `.ci-cd/android/app/build/outputs/apk/debug/app-debug.apk`
 - `.ci-cd/android/app/build/outputs/bundle/debug/app-debug.aab`
@@ -46,15 +52,11 @@ behavior and is deliberately not guaranteed.
 
 ## Physical smoke
 
-With exactly one authorized device connected:
-
-```bash
-.claude/skills/android-apk-lab/scripts/adb-smoke.sh
-```
-
-The helper installs with `adb install -r`, launches with the real
+With exactly one authorized device connected, the original repository's
+`android-apk-lab` `adb-smoke.sh` helper (not reconstructed here) installs with `adb install -r`, launches with the real
 MAIN/LAUNCHER intent, forwards port 8889, checks `/health` and `/version`, and
-captures the PID, package state, bootstrap log and a screenshot.
+captures the PID, package state, bootstrap log and a screenshot. The rebuilt
+`/version` reports the application version only; no build commit is stamped.
 
 Release publication still requires the owner's durable upload key, Play App
 Signing setup, store metadata, policy declarations and track testing.

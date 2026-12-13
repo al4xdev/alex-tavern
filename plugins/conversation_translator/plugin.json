@@ -1,0 +1,72 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.conversation-translator",
+  "namespace": "conversation_translator",
+  "name": "Conversation Translator",
+  "description": "Write conversation inputs in Portuguese, process them in English, and read persistent Portuguese translations of what the reader sees.",
+  "license": "MIT",
+  "version": "2.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [
+    {
+      "id": "dev.alex-tavern.scope",
+      "version": "^1.0.0"
+    },
+    {
+      "id": "dev.alex-tavern.model",
+      "version": "^1.0.0"
+    }
+  ],
+  "order": {
+    "before": [],
+    "after": [
+      "dev.alex-tavern.grammar-tools"
+    ]
+  },
+  "permissions": [
+    "model.call",
+    "storage.write",
+    "frontend.dom.mount"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.conversation_translator",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.sessions.turn.input.transform",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.turn.present.output",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.reader.history.present",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.reader.present",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.presentation.present.suggestions",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.presentation.present.opening_suggestions",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ],
+  "frontend": {
+    "entry": "frontend/index.js"
+  }
+}

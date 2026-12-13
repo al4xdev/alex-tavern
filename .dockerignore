@@ -1,0 +1,18 @@
+# Private, local or host-specific: never copied into the image. Runtime data is the
+# /app/.data volume; .dumps holds private reference snapshots and scratch.
+.data/
+.dumps/
+.venv/
+.git/
+.installed
+.env
+.env.*
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ci-cd/android/.gradle/
+.ci-cd/android/.local/
+.ci-cd/android/build/
+.ci-cd/android/app/build/

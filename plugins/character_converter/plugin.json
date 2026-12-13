@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.character-converter",
+  "namespace": "character_converter",
+  "name": "Character Converter",
+  "description": "Converts text and open Character Card V1/V2/V3 files into reviewable native character preset drafts.",
+  "license": "MIT",
+  "version": "2.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [
+    {
+      "id": "dev.alex-tavern.scope",
+      "version": "^1.0.0"
+    },
+    {
+      "id": "dev.alex-tavern.model",
+      "version": "^1.0.0"
+    }
+  ],
+  "permissions": [
+    "model.call",
+    "commands"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.character_converter",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.commands.registry",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ]
+}
