@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.model",
+  "namespace": "model",
+  "name": "Plugin model access",
+  "description": "Day-0 prerequisite: one structured-JSON model call for plugin code, through the core logical call with the operation's session, turn and operation id, evidence in the session journal and a model.call access event.",
+  "license": "Proprietary",
+  "version": "1.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [
+    {
+      "id": "dev.alex-tavern.scope",
+      "version": "^1.0.0"
+    }
+  ],
+  "permissions": [
+    "model.call"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.model",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.runtime.application",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ]
+}

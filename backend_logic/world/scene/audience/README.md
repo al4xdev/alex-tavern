@@ -1,0 +1,11 @@
+# Ordinary audience scope and shared hearing
+
+`run` prepares known present candidates, calls the actual `world.scene.hearing.run` for every candidate as witness of the fixed author, then materializes Audience. Actual consumers are session input record construction and Character social projection. The record was moved out of the input-record package; all consumers/fakes import this owner, with no compatibility alias.
+
+Hearing is the source direct witness-zone→subject-zone relation. No graph or either missing position means shared space. No reverse edges, transitive search, body visibility, identity grant or caller presence validation is hidden inside that predicate. Its two consumers have opposite iteration directions: Character perception fixes witness, audience fixes subject. Reader's stricter unknown-placement projection remains separate.
+
+This scoper preserves the existing input-record rule: registered nonreserved author; others are registered present actors other than author; without zones keep the requested tuple/order untouched; with zones, public None stays None only if every other actor can hear, otherwise use the sorted eligible tuple; explicit requested tuples intersect eligible plus author and are sorted. Origin is whisper iff requested is non-None. Empty and None are not equivalent. Author need not itself be in scene.present_characters at this helper boundary. The caller owns admission/provenance of the requested identities; this is not a public request validator.
+
+This is ordinary speech/action scoping, not the separate already-admitted perception-event authoritative origin path. It does not derive a reply thread, add the original author/current control, mutate scene/history, save data or validate model wording. The Character projection checks its requested identities against its current private context before invoking this owner. A computed scope is not proof that an LLM/hook output obeyed semantic confidentiality.
+
+The original UI/reply mismatch is recorded in the social-context README and round40 source receipt. Correcting it requires coherent thread/context/output/publication ownership, not broadening this shared record policy. Existing persisted input semantics are unchanged by this extraction.

@@ -1,0 +1,44 @@
+# Whole-input boundary: one publication, not one save per resolution
+
+`input/check`, `input/resolve`, `prepare`, `draft`, `acceptance` and `publish` now have real compositions and rehearsals. There is NO public whole-turn run, mounted HTTP route, resolution loop, role context, hook adapter or retained-turn presentation in this package yet. See input/README.md for pre-lock checks and prepare/README.md for isolated pre-input frames/probes. These children are not a functional turn implementation and are not permission for bulk implementation behind an unspecified top-level stub.
+
+**Historical authorship correction (schema34/4):** source input records use Player, but setup can change current control without rewriting historical authors (runner3866), and reader_state122 resolves Player to that CURRENT actor. This can reattribute private thoughts/whispers. Input production now captures the historical ActorId; history rejects Player instead of guessing from current control. The retained setup capability is not forbidden. Existing fixtures/consumers changed together; actual preparation, undo and checkpoint/hash tests preserve old authors after a fixture control replacement. This fixes canonical provenance, NOT the still-missing public/role projection policies or setup transaction.
+
+## Actual persistence composition
+
+`Input` carries a candidate, base revision, shared turn number, pre-input UndoSnapshot and optional automatic Checkpoint. The caller MUST own the existing per-session lock and MUST already have isolated/staged/admitted the candidate, applied late policies and incremented revision once. A dataclass does not confer admission or ownership.
+
+`confirm_binding → publish → materialize` checks the whole-input binding, then calls the shared frontier `sessions/publish` (`encode → publish_checkpoint → publish_state`, also used by manual compaction), which invokes the real codec runs and uses FileStore synchronously. No offloaded write can outlive a released lock. The intermediate Container distinguishes a verified binding, two wire images, and two independently classified effects. A checkpoint is written first; state cannot reference it until its receipt says DURABLE. Existing checkpoint IDs are not overwritten. State is written once regardless of the number of owned records. Paths are the actual existing private-reader paths, not a parallel store.
+
+State/checkpoint encoders have typed inputs and distinct byte outputs. Schema35/5 and timeline/author guards execute before the remaining NIE codec policies. Checkpoint declares all current fields; only external plugin-delta values retain JSON. Hashes cover the explicit history wire including its compacted boundary and stored authors, never asdict of regrouped internal records. See docs/design/session-schema.md for the explicit persisted decision and source divergences; no migration is provided.
+
+`PublicationReport` distinguishes NotAttempted, UncertainWrite and KnownWrite(WriteReceipt) for EACH file. A known receipt can be NOT_PUBLISHED, PUBLISHED_NOT_DURABLE or DURABLE even on failure. Ordinary errors carry this report in PublicationError. A synchronous BaseException retains its type/identity and gains an uncertainty/no-replay note; it does not promise a structured receipt. No retry, observer, projection or presentation occurs in this child. The future parent must carry publication knowledge BEFORE awaiting post-commit actions or output transforms.
+
+## Explicit source divergence: checkpoint retention on failure
+
+Source runner._save_compaction writes the checkpoint then deletes it on ANY BaseException from save_game. With the new FileStore, a save exception can mean the new state is already visible, or even durable. Deleting its checkpoint would leave a committed reference dangling. This composition never unlinks the checkpoint after a state error. A pre-publication failure may therefore leave an unreferenced immutable checkpoint; reconciliation must be explicit, not replay or unsafe cleanup. This is a documented safety divergence, not claimed literal failure parity. Process crashes already allowed orphan checkpoints in the source contract.
+
+## Source facts that constrain the missing parent
+
+- runner.py914–975: validate raw submission, then hold lock; load, validate responding_to, choose one step, transform input, capture anchor, stage automatic compaction, record effective input. Preparation is not a standalone commit.
+- 978–1479: one input may contain several captured rounds/resolutions. Proposals may overlap only when their captured inputs allow it; admission and dependent speakers remain ordered. Final planning sees all admitted events. One anchor is stamped before one publication; an empty input discards prepared compaction.
+- 2799–2845: before-commit hook, protected physical/front/compaction checks, watcher/disposition work, final front admission, one revision increment, validation, save, optional compaction completion, after-commit action. These steps and their typed capability bindings are NOT provided by this filesystem child.
+- 3041ff: turn output retains presentation state, unlike reader/state. Never reuse state-read error/retry semantics for a committed turn.
+- 474–562/3161–3262: undo removes the contiguous last turn-number group and restores its pre-input snapshots, including prior history/summary for an owned automatic checkpoint. Body physical fields are restored, but a later identity/name edit is deliberately preserved. Undo itself increments revision. A whole-input snapshot is not a per-resolution snapshot.
+- 570–572: logical step comes from last history turn, not revision or narrative clock. 1218/1406–1408/2224–2254 track an explicit time skip separately. Do not collapse those counters.
+
+## Source conflict resolved in representation: accepted resolution without text
+
+runner.py2282–2289 may render nothing in a burst, and2329–2332 skips empty prose. The speaker queue can contribute no record. Yet1424–1431 appends the accepted beat and1451 publishes when beats exist. _stamp_undo_anchor then has no new record to stamp; undo derives its step from history instead. The old BurstState/clock commentary does not settle that mismatch.
+
+Since schema33, one InputRecord persists per accepted input, with one anchor and automatic-checkpoint binding plus zero or more text records. The publisher requires that last input and matching anchor, not a fabricated narration row; both ordinary and automatic recordless publication are rehearsed. This removes the former recordless_input_undo_contract NIE, but the caller still proves actual acceptance/admission. No-op/discarded drafts must not publish an input merely because a dataclass can be constructed. InputHistory.compacted_through preserves numbering after undo empties a manually compacted suffix; revision and narrative_tick remain independent.
+
+sessions/undo/prepare and compaction/history/{partition,restore} now consume that same contract, with shared checkpoint/admit and real checksum comparisons over a still-unimplemented history wire codec. They produce detached drafts, not canonical mutations. Their parents still own locking, checkpoint loading, plugin conflicts/hooks, one revision advance, publication and presentation. Watcher restoration is an explicit whole-input undo correction; a later body.name edit stays preserved.
+
+## Rehearsal evidence, not codec or turn acceptance
+
+`tests/turn_publication_fakes.py` supplies complete finite schema35/5 documents and matching typed states/checkpoints, with one owned input containing two texts (or zero in recordless cases) and a cluster narration origin. Only unresolved encoding leaves are replaced; successful output goes through actual private read/load/decode composition with its finite decoder fixture.
+
+`test_turn_publication_connections.py` covers single publication with/without checkpoint, revision/anchor/ownership failures, immutable ID collision, explicit missing codecs/terminal guard, fsync before/after each replacement, close failure after durable state, missing receipt, cancellation-type preservation, and recordless publication. Faults execute the actual FileStore and compare temporary-root bytes/documents. New input-history/undo tests exercise the inverse handoffs separately. No live data, network, provider, original runtime, installed plugin, HTTP or post-commit observer is exercised. Passing these tests does not prove the upstream candidate is semantically admitted.
+
+The producer search also corrected the shared AudienceOrigin contract: `cluster` is emitted at runner2347 and preserved by _append_history; None at that call is converted to whisper/zone before persistence. Unknown strings accepted by the old decoder remain an explicit future admission-policy question, not permission for an untyped core field.

@@ -1,0 +1,116 @@
+{
+  "_comment": "First matching fnmatch pattern (on divergence id) wins. class: a=D bug, b=intentional documented redesign, c=harness artifact, d=original bug/invariant conflict. Notes cite evidence; compare.py lists rules that matched nothing (stale after a product fix): remove them rather than let them mislabel a new divergence. Unmatched divergences stay UNCLASSIFIED on purpose (no catch-all rules).",
+  "rules": [
+    {
+      "match": "llm:sequence",
+      "class": "b",
+      "note": "Ref renders the turn-2 whisper prose twice (clusters {Thorn},{Lyra}); D once, as a public record (the merged cluster is the whole scene). Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "llm:turn3_action:narrator_turn#*:messages#1",
+      "class": "b",
+      "note": "Director history: two per-viewer WHISPERED turn-2 narrations (ref) vs one public narration (D); no other line differs. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "llm:*:prose_narration#*:messages#1",
+      "class": "b",
+      "note": "Reader transcript: D includes the controlled character's own speech/whisper (\"Link fala baixo (só Asword percebem)\"); ref drops it. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "llm:suggest:*",
+      "class": "b",
+      "note": "Suggestion history: D shows Thorn his own turn-1 thought and turn-2 whisper; ref drops them. Both are Thorn's own records, so D's view is the author's legitimate view. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "http:turma.*history*#*.audience*",
+      "class": "b",
+      "note": "Link's reader view of the turn-2 whisper narration: ref shows its [Link] cluster record, D the single record with audience [Link, Asword]. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "http:*history*#*.audience*",
+      "class": "b",
+      "note": "Turn-2 narration in Thorn's reader view (also inside the undo response's embedded state): ref shows its [Thorn] cluster record (origin cluster), D the single public record (audience null, origin zone, the same reader convention ref uses for its public narrations). Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "http:compact:$.kept_records",
+      "class": "b",
+      "note": "Kept turn-2 group: ref 5 records (two cluster narrations), D 4; evicted counts are equal. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "http:restore_compaction:$.history_length",
+      "class": "b",
+      "note": "Restored history 10 (ref) vs 9 (D) records: exactly the extra turn-2 cluster narration. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "http:sessions_*:$#*.turn_count",
+      "class": "b",
+      "note": "Not an off-by-one: both sides define turn_count as the number of history text RECORDS (ref src/store/sessions.py:173,193 len(game.history); D backend_logic/sessions/list/contracts.py:16-19 and pipeline.py:101 sum of records over inputs, per docs/design/session-schema.md:110-112). Measured in this run: every reader projection and evicted count match, while each raw record count differs by exactly one (compact kept 5/4, restore history_length 10/9, listing 10/9 for the session and its fork), the second turn-2 cluster narration ref persists. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "http:*:$#*.schema_version",
+      "class": "b",
+      "note": "Session schema version 36 vs ref 32: D's persisted representation is redesigned and versioned forward (docs/design/session-schema.md:3-27; 36 removes plugin_state with the hook SDK, docs/design/plugins2.md section 4)."
+    },
+    {
+      "match": "http:*:$.schema_version",
+      "class": "b",
+      "note": "Session schema version 36 vs ref 32 (docs/design/session-schema.md:3-27; docs/design/plugins2.md section 4)."
+    },
+    {
+      "match": "http:*:$.plugin_state",
+      "class": "b",
+      "note": "GET /session/{id}/setup returns the canonical session document without history (D backend_frontend/http/secondary.py get_setup encodes the state, ref returns its GameState dump). Ref carries its GameState plugin_state member ({} with no plugin installed); D's session schema 36 removed plugin_state with the hook SDK, no default and no migration (docs/design/session-schema.md:3-27; docs/design/plugins2.md section 4: the core carries nothing that exists only for plugins). Only this one key is absent; every other setup key compares as before."
+    },
+    {
+      "match": "llm:turma.sequence",
+      "class": "b",
+      "note": "Call sequence differs twice. (b) Ref renders the turn-2 whisper prose twice (clusters {Link},{Asword}); D once for [Link, Asword]. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record. (d) Ref's manual compaction calls the Historian with private whisper/zone records (summarizer.py:78-80); D has no public evicted record and makes no summarizer_output call (see the compact_sse rules)."
+    },
+    {
+      "match": "llm:turma.turn3_skip_auto_event:drive_event_seed#*:messages#1",
+      "class": "b",
+      "note": "Drive seed recent history lists the turn-2 whisper narration twice in ref, once in D; nothing else differs. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "llm:turma.turn3_skip_auto_event:narrator_turn#*:messages#1",
+      "class": "b",
+      "note": "Director history: two turn-2 narrations [WHISPERED, perceived only by: Link] / [...: Asword] (ref) vs one [...: Link, Asword] (D); no other line differs. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "llm:turma.turn4_manual_event:narrator_turn#*:messages#1",
+      "class": "b",
+      "note": "Same single turn-2 history-line difference as turn 3. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "llm:turma.turn6_after_setup:narrator_turn#*:messages#1",
+      "class": "b",
+      "note": "Same single turn-2 history-line difference as turn 3. Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "llm:turma.turn*:roteiro_front_plan#*:messages#1",
+      "class": "b",
+      "note": "Planner observable_history: ref has two turn-2 whisper narration records (audience [Link] and [Asword]), D one (audience [Link, Asword]); the payloads are equal once ref's pair is merged (checked for all four calls). Cause: ref persists the controlled character's own records with speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the viewer id, so the whisperer is excluded from his own records; prose_history_for_viewers (ref src/agents/prose.py:277-290) then gives whisperer and listener different reader inputs and _narration_clusters (ref src/runner.py:2354-2406) renders and persists one narration per viewer. D keeps stable historical authorship (docs/design/session-schema.md:67-81: the speaker is the stable ActorId, never Player), so both readers share one render and one persisted narration record."
+    },
+    {
+      "match": "http:turma.compact_sse:$",
+      "class": "d",
+      "note": "HISTORIAN PRIVACY LEAK IN REF: ref sends every evicted non-thought record (ref src/agents/summarizer.py:78-80 skips only content_type == \"thought\"), so the Historian receives Link's turn-2 WHISPER to Asword and the zone-limited speech/cluster narrations that Seraphine (inaudible arquibancada) never perceived, contradicting its own system prompt \"You receive only public, observable events\" (summarizer.py:24), AGENTS.md (Historian summarizes public observable evidence) and the never-widen whisper/zone audience invariant. D selects only audience-null non-thought records (backend_logic/roles/historian/select/run.py); every evicted turma record is audience-limited, so nothing public remains: D keeps the story summary unchanged without calling the Historian (roles/historian/summary/run.py) and announces zero model units (sessions/compaction/prepare/preparation/pipeline.py announce). Consequences: ref has one summarizer_output call and D none; the manual-compaction SSE stream has no model_completed frame in D (ref 7 frames, D 6) and every later frame carries completed/total units 0/0 instead of 1/1. Because the frames shift by one, the final result is compared frame-to-frame against a different ref frame, which also absorbs the (b) evicted-records difference (ref 24 vs D 23: ref evicts both per-viewer records of the turn-2 whisper narration, D its single record)."
+    },
+    {
+      "match": "http:turma.compact_sse:$#*",
+      "class": "d",
+      "note": "HISTORIAN PRIVACY LEAK IN REF: ref sends every evicted non-thought record (ref src/agents/summarizer.py:78-80 skips only content_type == \"thought\"), so the Historian receives Link's turn-2 WHISPER to Asword and the zone-limited speech/cluster narrations that Seraphine (inaudible arquibancada) never perceived, contradicting its own system prompt \"You receive only public, observable events\" (summarizer.py:24), AGENTS.md (Historian summarizes public observable evidence) and the never-widen whisper/zone audience invariant. D selects only audience-null non-thought records (backend_logic/roles/historian/select/run.py); every evicted turma record is audience-limited, so nothing public remains: D keeps the story summary unchanged without calling the Historian (roles/historian/summary/run.py) and announces zero model units (sessions/compaction/prepare/preparation/pipeline.py announce). Consequences: ref has one summarizer_output call and D none; the manual-compaction SSE stream has no model_completed frame in D (ref 7 frames, D 6) and every later frame carries completed/total units 0/0 instead of 1/1. Because the frames shift by one, the final result is compared frame-to-frame against a different ref frame, which also absorbs the (b) evicted-records difference (ref 24 vs D 23: ref evicts both per-viewer records of the turn-2 whisper narration, D its single record)."
+    }
+  ],
+  "observations": [
+    "Classified 2026-12-03 on stable D (no concurrent edits), after the hook SDK removal (session schema 36): 84 divergences, 0 (a), 64 (b), 20 (d). Every (b) except schema_version and the setup snapshot plugin_state key follows from one original quirk (controlled character stored as speaker \"Player\", see the rule notes); all 20 (d) are ref's Historian whisper/zone leak: D finds no public evicted record in turma, skips the Historian call and announces zero units, so 19 SSE frame leaves of turma.compact_sse plus the call sequence differ.",
+    "(d) Ref persists the controlled character's records as speaker \"Player\" (ref src/runner.py:1731-1733) and record_visible_to (ref src/models.py:270-278) compares the speaker with the character id, so the whisperer is excluded from his own whisper in prose/suggest views and identical readers are split into per-viewer narration clusters. D's stable authorship (docs/design/session-schema.md:67-81) removes this; the resulting divergences are classified (b).",
+    "(d) Both sides persist Lyra's reply to Thorn's whisper with audience [Lyra] only (turn-3 Director prompt `Turn 2 | TYPE=speech [WHISPERED, perceived only by: Lyra] | SPEAKER=Lyra`), so the person who whispered never hears the answer. D reproduces the original faithfully.",
+    "(d) Both sides render Lyra as \"an unfamiliar person\" to Thorn's reader and, in the reader history projection, rewrite Thorn's own typed speech \"Lyra, ...\" to \"an unfamiliar person, ...\" (persisted text stays canonical: the Director prompt shows \"Lyra, ...\"), although Thorn's sheet says he met Lyra two weeks ago: no perspective_identity call is ever made for the controlled character (only VIEWER: Lyra is requested on both sides). The same happens to Link/Asword in turma.",
+    "Identical on both sides: every system prompt (messages[0]) and response_format of every paired call, all transport keys, per-scenario LLM call counts per schema (except the one extra turma turn-2 prose render), every HTTP status.",
+    "Identical in the extended scenarios: catalog (preset CRUD/conflicts/builtin immutability, avatars, scenario CRUD, scenario-defaults, commands, config validation) has 0 divergences; roteiro (compile/maintain/event rewrite, fronts, front scheduler focus, alignment_impulse, 2-beat burst, undo), longrun (22 turns incl. the memory_revision cadence) and autocompact (automatic compaction before turns, undo/restore) differ only by schema_version and the setup snapshot plugin_state key; turma bursts (2 beats on the auto-event turn), auto-event drive_event_seed, manual-event roteiro rewrite, presence remove/add/stale 409/422/undo x3, setup PUT and stale 409, and SSE compaction frames (7 and 2) match exactly.",
+    "Determinism: ref-vs-ref and D-vs-D controls are 0 for all six scenarios. A D-vs-D residue means D changed between runs d and d2 or became nondeterministic; check the d2 side, which is the newer code.",
+    "Auto events are compared exactly: with auto_event_base_probability = auto_event_max_probability = 1.0 ref's roll (random.Random(f\"{session_id}:{turn}\"), src/drive.py:50) in [0,1) always fires, so drive_event_seed is deterministic from config alone. Probabilities strictly inside (0,1) are not reproducible from outside because session ids are uuid4 (src/store/sessions.py:27).",
+    "Not comparable (unreachable on ref): watcher (roteiro_delta_audit, watcher_causal_intervention) and disposition feedback (relationship_appraisal) are gated by watcher_enabled/disposition_feedback_enabled, which ref's validate_config (src/config.py:92-215) drops, so no ref deployment enables them; D hardcodes both False with that justification (backend_logic/sessions/turn/settings/pipeline.py:42-46). front_lifecycle (src/front_planner.py:756) has no caller in ref. Plugins: none installed on either side."
+  ]
+}

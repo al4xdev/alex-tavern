@@ -46,3 +46,14 @@ src/version.txt
 
 # Local scratch and replay evidence
 .dumps/
+
+# Alex Tavern 2 tooling caches and local-only files
+.env.*
+!.env.example
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+node_modules/
+.agents/local/

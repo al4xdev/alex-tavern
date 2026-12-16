@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.grammar-tools",
+  "namespace": "grammar_tools",
+  "name": "Grammar Tools",
+  "description": "Corrects the grammar, spelling, agreement and punctuation of submitted speech, thought and action through the active structured model, preserving language, meaning and voice.",
+  "license": "MIT",
+  "version": "4.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [
+    {
+      "id": "dev.alex-tavern.scope",
+      "version": "^1.0.0"
+    },
+    {
+      "id": "dev.alex-tavern.model",
+      "version": "^1.0.0"
+    }
+  ],
+  "permissions": [
+    "model.call"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.grammar_tools",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.sessions.turn.input.transform",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ]
+}

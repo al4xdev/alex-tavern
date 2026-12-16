@@ -1,17 +1,40 @@
-"""Replay recorded LLM outputs through a minimal OpenAI-compatible HTTP server."""
+"""Replay recorded LLM outputs through a minimal OpenAI-compatible HTTP server.
+
+The tape is the accepted content of every dispatched attempt in a session journal
+(format 2), in append order. It serves an isolated development instance whose active
+provider is `llama_cpp` pointed at this server; it is not a live provider experiment.
+"""
 
 from __future__ import annotations
 
+# ruff: noqa: E402
+import sys
+from pathlib import Path
+
+# Run as `python tools/<name>.py`: sibling tool modules are importable from the script
+# directory; the repository root is added for the application packages.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import argparse
 import asyncio
-import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from tool_evidence import (
+    EvidenceError,
+    admit_json,
+    agent_of,
+    read_journal,
+    recorded_response_format,
+    session_files,
+    successful_content,
+    wire_response_format,
+)
+
+from backend_logic.storage.files import JsonValue
 
 
 class ReplayFixtureError(ValueError):
@@ -20,66 +43,34 @@ class ReplayFixtureError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ReplayEntry:
-    """One successful LLM output extracted from a raw session debug log."""
+    """One accepted LLM output extracted from a session journal."""
 
-    source_line: int
+    position: int
     agent: str
     turn_number: int | None
     response: str
     response_format_type: str | None
 
 
-def _response_format_type(request: object) -> str | None:
-    if not isinstance(request, dict):
-        return None
-    response_format = request.get("response_format")
-    if not isinstance(response_format, dict):
-        return None
-    value = response_format.get("type")
-    return value if isinstance(value, str) else None
-
-
-def load_replay_entries(path: Path) -> list[ReplayEntry]:
-    """Load successful response entries from a session ``.debug.jsonl`` file once."""
+async def load_replay_entries(path: Path) -> list[ReplayEntry]:
+    """Load accepted outputs once; failed attempts, events and undispatched phases are skipped."""
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
-        raise ReplayFixtureError(f"Cannot read replay fixture {path}: {exc}") from exc
-
+        lines = await read_journal(session_files(path))
+    except (OSError, ValueError) as exc:
+        raise ReplayFixtureError(f"Cannot read replay journal {path}: {exc}") from exc
     entries: list[ReplayEntry] = []
-    for line_number, raw_line in enumerate(lines, start=1):
-        if not raw_line.strip():
+    for line in lines:
+        content = successful_content(line)
+        if content is None:
             continue
-        try:
-            record = json.loads(raw_line)
-        except json.JSONDecodeError as exc:
-            raise ReplayFixtureError(
-                f"Invalid JSON on line {line_number} of {path}: {exc.msg}"
-            ) from exc
-        if not isinstance(record, dict):
-            raise ReplayFixtureError(f"Expected a JSON object on line {line_number} of {path}")
-
-        response = record.get("response")
-        if record.get("error") is not None:
-            continue
-        if response is None:
-            continue
-        if not isinstance(response, str):
-            raise ReplayFixtureError(
-                f"Expected response to be a string on line {line_number} of {path}"
-            )
-
-        turn_number = record.get("turn_number")
-        if not isinstance(turn_number, int):
-            turn_number = None
-        agent = record.get("agent")
+        turn_number = line.get("turn_number")
         entries.append(
             ReplayEntry(
-                source_line=line_number,
-                agent=agent if isinstance(agent, str) else "unknown",
-                turn_number=turn_number,
-                response=response,
-                response_format_type=_response_format_type(record.get("request")),
+                position=len(entries),
+                agent=agent_of(line) or "unknown",
+                turn_number=turn_number if type(turn_number) is int else None,
+                response=content,
+                response_format_type=recorded_response_format(line),
             )
         )
     return entries
@@ -94,9 +85,9 @@ class ReplayTape:
         self._strict = strict
         self._lock = asyncio.Lock()
 
-    async def consume(self, request: dict[str, Any]) -> ReplayEntry:
+    async def consume(self, request: JsonValue) -> ReplayEntry:
         """Return and advance past the next compatible entry."""
-        incoming_type = _response_format_type(request)
+        incoming_type = wire_response_format(request)
         async with self._lock:
             if self._cursor >= len(self._entries):
                 raise HTTPException(
@@ -117,7 +108,7 @@ class ReplayTape:
             self._cursor += 1
             return entry
 
-    async def seek(self, position: int) -> dict[str, Any]:
+    async def seek(self, position: int) -> dict[str, JsonValue]:
         """Move the cursor to an absolute position, including the exhausted position."""
         async with self._lock:
             if position < 0 or position > len(self._entries):
@@ -128,16 +119,16 @@ class ReplayTape:
             self._cursor = position
             return self._status_unlocked()
 
-    async def reset(self) -> dict[str, Any]:
+    async def reset(self) -> dict[str, JsonValue]:
         """Move the cursor back to the first entry."""
         return await self.seek(0)
 
-    async def status(self) -> dict[str, Any]:
+    async def status(self) -> dict[str, JsonValue]:
         """Return cursor metadata without exposing recorded response content."""
         async with self._lock:
             return self._status_unlocked()
 
-    def _status_unlocked(self) -> dict[str, Any]:
+    def _status_unlocked(self) -> dict[str, JsonValue]:
         total = len(self._entries)
         next_entry = self._entries[self._cursor] if self._cursor < total else None
         return {
@@ -149,7 +140,7 @@ class ReplayTape:
                 {
                     "agent": next_entry.agent,
                     "turn_number": next_entry.turn_number,
-                    "source_line": next_entry.source_line,
+                    "position": next_entry.position,
                     "response_format_type": next_entry.response_format_type,
                 }
                 if next_entry is not None
@@ -163,28 +154,32 @@ def create_app(tape: ReplayTape) -> FastAPI:
     app = FastAPI(title="Alex Tavern LLM Replay", version="0.1.0")
 
     @app.get("/health")
-    async def health() -> dict[str, Any]:
+    async def health() -> dict[str, JsonValue]:
         return {"status": "ok", "replay": await tape.status()}
 
     @app.get("/replay/status")
-    async def replay_status() -> dict[str, Any]:
+    async def replay_status() -> dict[str, JsonValue]:
         return await tape.status()
 
     @app.post("/replay/reset")
-    async def replay_reset() -> dict[str, Any]:
+    async def replay_reset() -> dict[str, JsonValue]:
         return await tape.reset()
 
     @app.post("/replay/seek/{position}")
-    async def replay_seek(position: int) -> dict[str, Any]:
+    async def replay_seek(position: int) -> dict[str, JsonValue]:
         return await tape.seek(position)
 
     @app.post("/v1/chat/completions")
-    async def chat_completions(payload: dict[str, Any]) -> dict[str, Any]:
+    async def chat_completions(request: Request) -> dict[str, JsonValue]:
+        try:
+            payload = admit_json(await request.json())
+        except (ValueError, EvidenceError) as exc:
+            raise HTTPException(status_code=400, detail="Request body must be JSON") from exc
         entry = await tape.consume(payload)
-        requested_model = payload.get("model")
+        requested_model = payload.get("model") if isinstance(payload, dict) else None
         model = requested_model if isinstance(requested_model, str) else "replay"
         return {
-            "id": f"replay-{entry.source_line}",
+            "id": f"replay-{entry.position}",
             "object": "chat.completion",
             "created": int(time.time()),
             "model": model,
@@ -199,7 +194,7 @@ def create_app(tape: ReplayTape) -> FastAPI:
             "replay": {
                 "agent": entry.agent,
                 "turn_number": entry.turn_number,
-                "source_line": entry.source_line,
+                "position": entry.position,
             },
         }
 
@@ -208,9 +203,11 @@ def create_app(tape: ReplayTape) -> FastAPI:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Serve successful responses from a session debug JSONL in order."
+        description="Serve accepted responses from a session debug journal in order."
     )
-    parser.add_argument("fixture", type=Path, help="Path to a .debug.jsonl replay fixture")
+    parser.add_argument(
+        "fixture", type=Path, help="<root>/sessions/<id>/debug.jsonl (or its session directory)"
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8888)
     parser.add_argument(
@@ -224,11 +221,15 @@ def _parse_args() -> argparse.Namespace:
 def main() -> None:
     """Load a fixture and run the local replay server."""
     args = _parse_args()
-    entries = load_replay_entries(args.fixture)
+    fixture: Path = args.fixture
+    no_strict: bool = args.no_strict
+    host: str = args.host
+    port: int = args.port
+    entries = asyncio.run(load_replay_entries(fixture))
     if not entries:
-        raise SystemExit(f"No replayable responses found in {args.fixture}")
-    tape = ReplayTape(entries, strict=not args.no_strict)
-    uvicorn.run(create_app(tape), host=args.host, port=args.port)
+        raise SystemExit(f"No replayable responses found in {fixture}")
+    tape = ReplayTape(entries, strict=not no_strict)
+    uvicorn.run(create_app(tape), host=host, port=port)
 
 
 if __name__ == "__main__":

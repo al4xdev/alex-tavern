@@ -6,13 +6,6 @@
       "args": ["run", "python", "tools/mcp_server.py"],
       "cwd": ".",
       "toolCallTimeoutMs": 120000
-    },
-    "alex-tavern-plugin-author": {
-      "transport": "stdio",
-      "command": "uv",
-      "args": ["run", "python", "mcp_server.py", "--core-root", "../alex-tavern"],
-      "cwd": "../alex-tavern-plugins",
-      "toolCallTimeoutMs": 120000
     }
   }
 }

@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.suggestion-preloader",
+  "namespace": "suggestion_preloader",
+  "name": "Suggestion Preloader",
+  "description": "Prepares move suggestions in the background after each committed turn, so they are ready while you read. Each preload costs one extra model call.",
+  "license": "MIT",
+  "version": "2.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [],
+  "permissions": [
+    "network"
+  ],
+  "injections": [],
+  "frontend": {
+    "entry": "frontend/index.js"
+  }
+}

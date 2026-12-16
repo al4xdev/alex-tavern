@@ -1,0 +1,9 @@
+CHARACTERS PRESENT:
+  NAME=Synthetic Ada
+    Personality: synthetic personality
+    Appearance: synthetic appearance
+    Outfit: synthetic blue coat
+  NAME=Synthetic Bo
+    Personality: synthetic personality
+    Appearance: synthetic appearance
+    Outfit: synthetic red scarf

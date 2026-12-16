@@ -2,84 +2,88 @@
 
 The output is meant for narrative evaluation by a human reader or a clean-context
 reviewer agent: it contains only what happened in the story (narration, dialogue,
-actions, and clearly marked private thoughts) — no code, config, or prompts.
+actions, and clearly marked private thoughts), no code, config, prompts or routing IDs.
 
 Usage:
 
-    uv run python -m tools.render_transcript <run_dir_or_session_dir> [--out FILE]
+    uv run python tools/render_transcript.py <run_dir_or_session_dir> [--out FILE]
 
-Accepts either one playtest run directory (renders every session under
-``sessions/``) or one session directory containing ``state.json``.
+Accepts either one playtest run directory (renders every session under `sessions/`) or
+one `<root>/sessions/<id>/` directory containing `state.json`.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
+# ruff: noqa: E402
 import sys
 from pathlib import Path
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPOSITORY_ROOT))
+# Run as `python tools/<name>.py`: sibling tool modules are importable from the script
+# directory; the repository root is added for the application packages.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.models import GameState, dict_to_game_state, speaker_label  # noqa: E402
+import argparse
+import asyncio
+
+from tool_evidence import read_state, session_files
+
+from backend_logic.sessions.state.contracts import SessionState
+from backend_logic.world.characters.contracts import ActorId
 
 
-def load_state(session_dir: Path) -> GameState:
-    return dict_to_game_state(json.loads((session_dir / "state.json").read_text(encoding="utf-8")))
+async def load_state(session_dir: Path) -> SessionState:
+    return await read_state(session_files(session_dir))
 
 
-def render_session(game: GameState) -> str:
+def _name(game: SessionState, actor: str) -> str:
+    character = game.characters.get(ActorId(actor))
+    # Historical authors always name a character or the Narrator; an unknown actor is
+    # labelled generically rather than printing its routing ID.
+    return character.mind.name if character is not None else "alguém"
+
+
+def render_session(game: SessionState) -> str:
     """One markdown screenplay: turn-ordered narration, dialogue, and thoughts."""
-    controlled_id = game.player.controlled_character_id
     lines = [
         f"# Sessão {game.session_id}",
         "",
-        f"Local: {game.scene.location} — {game.scene.time_of_day}",
+        f"Local: {game.scene.location}, {game.scene.time_of_day}",
         "Personagens: " + ", ".join(character.mind.name for character in game.characters.values()),
         "",
         "---",
         "",
     ]
-    last_turn: int | None = None
-    for record in game.history:
-        if record.turn_number != last_turn:
-            lines.append(f"### Turno {record.turn_number}")
-            last_turn = record.turn_number
-        if record.speaker in game.characters:
-            label = game.characters[record.speaker].mind.name
-        else:
-            label = speaker_label(record.speaker, game.characters, controlled_id)
-        whisper = ""
-        if record.audience is not None:
-            if record.audience:
-                hearers = ", ".join(
-                    game.characters[cid].mind.name if cid in game.characters else cid
-                    for cid in record.audience
-                )
-                verb = "percebe" if len(record.audience) == 1 else "percebem"
-                # Only an intentional whisper reads as "sussurrado"; a
-                # zone-computed audience (or a scoped action) is limited
-                # perception, not a confidence.
-                is_whisper = (
-                    record.content_type == "speech"
-                    and getattr(record, "audience_origin", "whisper") == "whisper"
-                )
-                kind = "sussurrado — " if is_whisper else ""
-                whisper = f" ({kind}só {hearers} {verb})"
+    if game.story_summary:
+        lines.extend(["*Resumo anterior:*", "", game.story_summary, ""])
+    for item in game.history.inputs:
+        if not item.records:
+            continue
+        lines.append(f"### Turno {item.turn_number}")
+        for record in item.records:
+            label = "Narrador" if record.speaker == "Narrator" else _name(game, record.speaker)
+            whisper = ""
+            if record.audience is not None:
+                if record.audience:
+                    hearers = ", ".join(_name(game, cid) for cid in record.audience)
+                    verb = "percebe" if len(record.audience) == 1 else "percebem"
+                    # Only an intentional whisper reads as "sussurrado"; a zone-computed
+                    # audience is limited perception, not a confidence.
+                    is_whisper = (
+                        record.content_type == "speech" and record.audience_origin == "whisper"
+                    )
+                    kind = "sussurrado, " if is_whisper else ""
+                    whisper = f" ({kind}só {hearers} {verb})"
+                else:
+                    whisper = " (ninguém além dele percebe)"
+            if record.content_type == "narration":
+                lines.append(f"*{record.content}*")
+            elif record.content_type == "speech":
+                lines.append(f"**{label}{whisper}:** {record.content}")
+            elif record.content_type == "thought":
+                lines.append(f"({label}, pensamento privado): {record.content}")
             else:
-                whisper = " (ninguém além dele percebe)"
-        if record.content_type == "narration":
-            lines.append(f"*{record.content}*")
-        elif record.content_type == "speech":
-            lines.append(f"**{label}{whisper}:** {record.content}")
-        elif record.content_type == "thought":
-            lines.append(f"({label}, pensamento privado): {record.content}")
-        elif record.content_type == "action":
-            lines.append(f"[{label} — ação{whisper}] {record.content}")
-        else:
-            lines.append(f"[{label} — {record.content_type}] {record.content}")
-        lines.append("")
+                lines.append(f"[{label}, ação{whisper}] {record.content}")
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -92,17 +96,22 @@ def _session_dirs(root: Path) -> list[Path]:
     raise SystemExit(f"No state.json or sessions/ found under {root}")
 
 
+async def render(root: Path) -> str:
+    return "\n\n".join([render_session(await load_state(path)) for path in _session_dirs(root)])
+
+
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Render recorded sessions as markdown.")
     parser.add_argument("root", type=Path, help="Playtest run directory or session directory")
     parser.add_argument("--out", type=Path, help="Write to this file instead of stdout")
     args = parser.parse_args(argv)
-
-    rendered = "\n\n".join(render_session(load_state(path)) for path in _session_dirs(args.root))
-    if args.out:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(rendered + "\n", encoding="utf-8")
-        print(f"Transcript written to {args.out}")
+    root: Path = args.root
+    out: Path | None = args.out
+    rendered = asyncio.run(render(root))
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(rendered + "\n", encoding="utf-8")
+        print(f"Transcript written to {out}")
     else:
         print(rendered)
 

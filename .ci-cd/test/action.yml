@@ -20,8 +20,17 @@ runs:
 
     - name: Run Ruff Linter
       shell: bash
-      run: uv run ruff check src tests
+      run: uvx ruff check .
+
+    - name: Check Ruff Formatting
+      shell: bash
+      run: uvx ruff format --check .
+
+    - name: Run Mypy (strict)
+      shell: bash
+      run: uv run mypy backend_logic backend_frontend tests tools/parity tools/*.py
 
     - name: Run Pytest (excluding LLM tests)
       shell: bash
-      run: uv run pytest
+      # pyproject addopts already deselect the `llm` marker.
+      run: uv run pytest -q

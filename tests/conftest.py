@@ -1,41 +1,28 @@
-"""Keep every pytest data mutation away from the repository's real ``.data``."""
+"""Default verification is offline and cannot select the owner's copied data."""
 
 from __future__ import annotations
 
+import atexit
 import os
-import tempfile
+import socket
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
-DATA_DIR_ENV = "ROLEPLAY_DATA_DIR"
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-REAL_DATA_DIR = (REPOSITORY_ROOT / ".data").resolve()
-TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="roleplay-pytest-data-"))
+# Collection imports happen before fixtures. Choose a synthetic root first.
+_collection_data = TemporaryDirectory(prefix="alex-tavern2-tests-")
+os.environ["ROLEPLAY_DATA_DIR"] = _collection_data.name
+atexit.register(_collection_data.cleanup)
 
 
-def assert_safe_test_data_root(data_dir: Path) -> None:
-    """Reject the real data directory and every path nested under it."""
-    resolved = data_dir.resolve()
-    if resolved == REAL_DATA_DIR or REAL_DATA_DIR in resolved.parents:
-        raise pytest.UsageError(f"Refusing to run tests against real data: {resolved}")
+@pytest.fixture(autouse=True)
+def isolated_data_and_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ROLEPLAY_DATA_DIR", str(tmp_path / "data"))
 
+    def deny_network(*args: object, **kwargs: object) -> None:
+        raise AssertionError("Default tests must mock network/provider traffic")
 
-assert_safe_test_data_root(TEST_DATA_DIR)
-os.environ[DATA_DIR_ENV] = str(TEST_DATA_DIR)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _guard_test_data_root() -> None:
-    """Fail before tests if imports resolved storage anywhere under real data."""
-    from src import paths
-
-    assert_safe_test_data_root(paths.DATA_DIR)
-    assert paths.DATA_DIR.resolve() == TEST_DATA_DIR.resolve()
-
-
-def sec_headers() -> dict:
-    """Task 19 access token so ASGI requests pass the origin/token gate."""
-    import src.main
-
-    return {"X-Tavern-Token": src.main.ACCESS_TOKEN}
+    monkeypatch.setattr(socket, "create_connection", deny_network)
+    monkeypatch.setattr(socket.socket, "connect", deny_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", deny_network)

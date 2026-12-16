@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.dynamic-character-presence",
+  "namespace": "character_presence",
+  "name": "Dynamic Character Presence",
+  "description": "Lets the human choose who starts in a scene and move characters in or out mid-session, and optionally lets the Director bring characters in or send them away by public name.",
+  "license": "MIT",
+  "version": "1.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [
+    {
+      "id": "dev.alex-tavern.scope",
+      "version": "^1.0.0"
+    }
+  ],
+  "permissions": [
+    "session.state.write",
+    "config.read",
+    "frontend.dom.mount",
+    "frontend.action.register"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.character_presence",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.roles.director.beat.context",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.roles.director.beat.schema",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.roles.director.beat.decode",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_logic.sessions.turn.moods",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ],
+  "settings": [
+    {
+      "key": "allow_narrator_presence_changes",
+      "type": "boolean",
+      "label": {
+        "en": "Narrator can change who is in the scene",
+        "pt-BR": "Narrador pode alterar quem está na cena"
+      },
+      "default": true
+    }
+  ],
+  "frontend": {
+    "entry": "frontend/index.js"
+  }
+}

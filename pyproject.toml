@@ -1,7 +1,7 @@
 [project]
-name = "alex-tavern"
+name = "alex-tavern2"
 version = "0.1.0"
-description = "Multi-agent roleplay system with Narrator + Characters"
+description = "Alex Tavern rebuilt as nested logical pipelines and a separate HTTP application"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.115.0",
@@ -18,20 +18,19 @@ dev = [
     "pytest-asyncio>=0.25.0",
 ]
 
+[tool.uv]
+package = false
+
 [tool.ruff]
-# Shared sources are also embedded in the Android app's Python 3.11 runtime.
-target-version = "py311"
+target-version = "py314"
 line-length = 100
-# One-off analysis scripts, tracked since 2026-08-14 so the METHOD behind the
-# numbers in `.plan/` survives a machine change. They are a record, not shipped
-# code: each one produced a figure that a task file cites, so editing one now
-# would mean the file no longer matches what actually ran. Excluded from the lint
-# gate for that reason, not because the gate is inconvenient.
-extend-exclude = ["plans/"]
+# Planning records (`.plan/`, legacy `plans/` and `.plans/`) are tracked documents and
+# one-off analysis scripts whose output a task file cites; editing them would break that
+# record, so they stay outside the lint/format gate, as in the original repository.
+extend-exclude = [".data", ".dumps", ".plan", "plans", ".plans"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "W", "UP", "B", "C4", "SIM"]
-ignore = []
 
 [tool.ruff.format]
 quote-style = "double"
@@ -39,18 +38,133 @@ indent-style = "space"
 
 [tool.mypy]
 python_version = "3.14"
-warn_return_any = true
-warn_unused_configs = true
-disallow_untyped_defs = false
-ignore_missing_imports = true
+strict = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+exclude = ["^\\.data/", "^\\.dumps/"]
+
+[[tool.mypy.overrides]]
+module = [
+    "backend_logic.catalog.*",
+    "backend_logic.world.*",
+    "backend_logic.sessions.*",
+    "backend_logic.presentation.*",
+    "backend_logic.conversation.*",
+    "backend_frontend.sessions.*",
+    "backend_logic.runtime.bootstrap.*",
+    "backend_logic.runtime.config.*",
+    "backend_logic.runtime.providers.*",
+    "backend_logic.runtime.application.*",
+    "backend_logic.runtime.model.*",
+    "backend_logic.plugins.*",
+    "backend_logic.roles.*",
+    "backend_logic.llm.target.*",
+    "backend_logic.llm.credentials.*",
+    "backend_logic.llm.structured.*",
+    "backend_logic.llm.request.*",
+    "backend_logic.llm.transport.*",
+    "backend_logic.llm.response.*",
+    "backend_logic.llm.exchange.*",
+    "backend_logic.llm.call.*",
+    "backend_logic.llm.evidence.*",
+    "backend_logic.llm.providers.*",
+    "backend_logic.llm.estimate.*",
+    "test_scenario_list_skeleton",
+    "test_scenario_connections",
+    "test_scenario_type_boundaries",
+    "test_scenario_defaults",
+    "test_scenario_publication",
+    "test_preset_read_connections",
+    "test_preset_delete_connections",
+    "test_preset_avatar_connections",
+    "test_preset_list_connections",
+    "test_preset_save_connections",
+    "test_scenario_delete_skeleton",
+    "test_experience_bootstrap_connections",
+    "test_application_settings_connections",
+    "test_config_decode_connections",
+    "test_config_public_connections",
+    "test_config_save_connections",
+    "test_config_load_connections",
+    "test_config_update_connections",
+    "test_config_active_connections",
+    "test_effective_credentials_connections",
+    "test_schema_definition_connections",
+    "test_schema_wire_fidelity",
+    "test_structured_admission_connections",
+    "test_request_preparation_connections",
+    "test_transport_envelope_connections",
+    "test_response_extraction_connections",
+    "test_wave01_catalog_integration",
+    "config_encoding_fakes",
+    "session_state_fakes",
+    "test_session_state_connections",
+    "reader_projection_fakes",
+    "test_reader_state_connections",
+    "test_reader_wire_connections",
+    "turn_publication_fakes",
+    "test_turn_publication_connections",
+    "test_turn_input_connections",
+    "test_input_history_connections",
+    "test_undo_domain_connections",
+    "test_turn_preparation_connections",
+    "test_turn_acceptance_connections",
+    "test_input_snapshot_connections",
+    "test_input_records_connections",
+    "test_historical_authorship_connections",
+    "test_reader_identity_connections",
+    "test_identity_text_connections",
+    "test_reader_visibility_connections",
+    "test_physical_evidence_connections",
+    "test_occurrence_validation_connections",
+    "test_canonical_physical_connections",
+    "test_reader_events_connections",
+    "test_llm_exchange_connections",
+    "test_llm_dispatch_connections",
+    "test_model_content_connections",
+    "test_model_content_boundary_connections",
+    "test_llm_exchange_stream_connections",
+    "test_logical_call_connections",
+    "test_logical_call_boundary_connections",
+    "test_logical_call_policy_connections",
+    "test_llm_evidence_connections",
+    "test_logical_call_cookie_connections",
+    "test_llm_resource_isolation_connections",
+    "test_builtin_provider_connections",
+    "test_builtin_provider_boundary_connections",
+    "test_builtin_preparation_connections",
+    "test_builtin_config_connections",
+    "test_builtin_endpoint_connections",
+    "test_builtin_response_connections",
+    "test_source_counting_connections",
+    "test_provider_registry_connections",
+    "test_prompt_estimate_connections",
+    "test_automatic_assessment_connections",
+    "test_wire_message_connections",
+    "test_message_codec_connections",
+    "test_message_policy_connections",
+    "test_wire_provider_connections",
+    "test_runtime_ownership_connections",
+    "test_runtime_lifecycle_connections",
+    "test_runtime_binding_connections",
+    "test_sdk_model_composition_connections",
+    "test_schema_envelope_connections",
+    "test_sdk_model_binding_connections",
+    "test_character_history_composition_connections",
+    "test_character_history_connections",
+    "test_character_social_composition_connections",
+    "test_scene_audience_connections",
+    "test_character_social_connections",
+    "test_director_perception_composition_connections",
+    "test_perception_scope_connections",
+    "provider_binding_fakes",
+]
+disallow_any_expr = true
 
 [tool.pytest.ini_options]
+# `tools` holds the owner tool scripts, which import their sibling modules directly.
+pythonpath = [".", "tools"]
 testpaths = ["tests"]
-python_files = "test_*.py"
-python_classes = "Test*"
-python_functions = "test_*"
-addopts = "-v --tb=short -m 'not llm'"
+addopts = "-ra --tb=short -m 'not llm'"
 asyncio_mode = "auto"
-markers = [
-    "llm: marca testes que realizam chamadas reais de LLM (demorados)"
-]
+markers = ["llm: explicitly selected, owner-authorized real model experiments"]

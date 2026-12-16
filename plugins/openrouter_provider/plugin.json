@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.openrouter",
+  "namespace": "openrouter",
+  "name": "OpenRouter Provider",
+  "description": "Adds OpenRouter as a first-class LLM provider: OpenAI-compatible chat completions with a server-owned API key.",
+  "license": "MIT",
+  "version": "2.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [],
+  "permissions": [
+    "network",
+    "config.read",
+    "provider.register",
+    "frontend.provider.register"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.openrouter",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.runtime.providers.builtin",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ],
+  "frontend": {
+    "entry": "frontend/index.js"
+  }
+}

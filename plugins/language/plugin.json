@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.language",
+  "namespace": "language",
+  "name": "Configured language",
+  "description": "Day-0 prerequisite: tells plugin code the application language from the runtime configuration, fixed for the duration of each session operation.",
+  "license": "Proprietary",
+  "version": "1.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [
+    {
+      "id": "dev.alex-tavern.scope",
+      "version": "^1.0.0"
+    }
+  ],
+  "permissions": [
+    "config.read"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.language",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.runtime.application",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ]
+}

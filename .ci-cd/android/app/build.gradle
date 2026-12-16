@@ -4,23 +4,40 @@ plugins {
 }
 
 def stagedPythonRoot = layout.buildDirectory.dir("pythonSrc")
-def stagedPythonPackage = stagedPythonRoot.map { it.dir("src") }
+// The repository-root trees the server needs at runtime: the logical backend
+// (with its assets), the HTTP application (with the static frontend) and the
+// bundled plugin catalog the first start activates the default Experience from.
+// They stay siblings, as in the repository, because the server resolves the
+// catalog and assets relative to that root.
+def stagedPythonPackages = ["backend_logic", "backend_frontend", "plugins"]
 
 // Keeps the APK Python code isolated in the build directory. Sync also
 // removes stale files a Copy task would leave behind from earlier builds.
 tasks.register('copyPythonSources', Sync) {
-    from rootProject.file("../../src")
-    into stagedPythonPackage
+    stagedPythonPackages.each { name ->
+        from(rootProject.file("../../$name")) {
+            into name
+        }
+    }
+    into stagedPythonRoot
     // Bytecode built for the desktop interpreter has the wrong magic number on
     // the device, and packaging metadata is dead weight inside the APK.
     exclude '**/__pycache__/**', '**/*.pyc', '**/*.egg-info/**'
+    // An APK carries no repository: stamp the commit so /version can say which code runs.
+    // The file sits inside backend_frontend, which Chaquopy extracts to real files.
+    doLast {
+        def sha = System.getenv("GITHUB_SHA")
+        if (sha) {
+            new File(stagedPythonRoot.get().asFile, "backend_frontend/version.txt").text = sha.trim() + "\n"
+        }
+    }
 }
 
 // Chaquopy can package an invalid .py and only reveal the error on the device.
 // Compile every prepared source before letting the APK be assembled.
 tasks.register('validatePythonSources', Exec) {
     dependsOn 'copyPythonSources'
-    commandLine 'python3.14', '-m', 'compileall', '-q', stagedPythonPackage.get().asFile
+    commandLine 'python3.14', '-m', 'compileall', '-q', stagedPythonRoot.get().asFile
 }
 
 // Makes the Chaquopy tasks depend on the preparation and validation steps.
@@ -68,14 +85,19 @@ android {
 chaquopy {
     defaultConfig {
         version = "3.14"
-        extractPackages("src")
+        // Extracted to the filesystem: the static frontend, assets, plugin
+        // manifests and the boot's core_root need real files, not APK entries.
+        extractPackages("backend_logic", "backend_frontend", "plugins")
 
-        // Every wheel here must be pure Python: the canonical dependency set
-        // deliberately avoids Android-native build forks. pydantic 2 pulls
-        // pydantic-core (Rust), and Uvicorn's optional extras pull native extensions.
+        // The original pinned pydantic<2 to stay pure Python. The rebuilt HTTP
+        // layer requires pydantic 2 (PEP 695 type aliases and pydantic dataclass
+        // DTOs fail under 1.10), whose pydantic-core is a native Rust extension:
+        // this resolution needs an Android cp314 pydantic-core wheel (neither
+        // the Chaquopy repository nor PyPI published one when this was written),
+        // so it fails at build time instead of shipping an APK that cannot import
+        // the server. Uvicorn stays without its optional native extras.
         pip {
-            install("pydantic<2")
-            install("fastapi>=0.115,<0.116")
+            install("fastapi>=0.115.0")
             install("uvicorn")
             install("httpx")
         }

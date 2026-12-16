@@ -1,0 +1,20 @@
+{
+  "schema_version": 2,
+  "id": "dev.alex-tavern.theme-creme",
+  "namespace": "theme_creme",
+  "name": "Creme Theme",
+  "description": "Warm editorial theme with ivory surfaces, terracotta accents, and tailored app-drawer and editor treatments.",
+  "license": "MIT",
+  "version": "2.0.0",
+  "authors": [
+    "Alex Tavern"
+  ],
+  "requires": [],
+  "permissions": [
+    "unsafe"
+  ],
+  "injections": [],
+  "frontend": {
+    "entry": "frontend/index.js"
+  }
+}

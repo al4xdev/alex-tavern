@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "id": "codex-oauth",
+  "namespace": "codex_oauth",
+  "name": "Codex · ChatGPT OAuth",
+  "description": "Experimental official Sign in with ChatGPT public-client OAuth with verified identity, server-only rotating grants, Responses streaming and no API-key fallback.",
+  "license": "MIT",
+  "version": "0.2.0",
+  "authors": [
+    "Alex Tavern maintainers"
+  ],
+  "requires": [],
+  "permissions": [
+    "network",
+    "storage.write",
+    "provider.register",
+    "routes",
+    "frontend.provider.register"
+  ],
+  "injections": [
+    {
+      "target": "backend_logic.extensions.codex_oauth",
+      "mode": "add"
+    },
+    {
+      "target": "backend_logic.runtime.providers.builtin",
+      "mode": "wrap",
+      "on_error": "abort"
+    },
+    {
+      "target": "backend_frontend.http.extensions",
+      "mode": "wrap",
+      "on_error": "abort"
+    }
+  ],
+  "frontend": {
+    "entry": "frontend/index.js"
+  },
+  "python": {
+    "dependencies": [
+      "PyJWT[crypto]>=2.10,<3"
+    ]
+  }
+}
