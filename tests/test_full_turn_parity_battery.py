@@ -17,6 +17,7 @@ from backend_logic.llm.evidence.journal.event.observer import JournalEvents
 from backend_logic.llm.providers.deepseek.definition import Provider as DeepSeek
 from backend_logic.llm.providers.llama_cpp.definition import Provider as Llama
 from backend_logic.runtime.application.contracts import ConfigurationBinding, RuntimeState
+from backend_logic.runtime.build.contracts import BuildInfo
 from backend_logic.runtime.config.active.run import run as select_active
 from backend_logic.runtime.config.decode.run import run as decode_config
 from backend_logic.runtime.config.defaults.run import run as defaults
@@ -38,6 +39,9 @@ class _CapturedCall:
     body: dict[str, JsonValue]
     messages_text: str
     max_tokens: int
+
+
+TEST_BUILD = BuildInfo(commit="test-commit", debug=False)
 
 
 def _as_dict(value: JsonValue) -> dict[str, JsonValue]:
@@ -482,7 +486,7 @@ async def test_multi_turn_http_parity_and_domain_invariants(tmp_path: Path) -> N
                 clock=lambda: "2026-01-01T00:00:00+00:00",
                 new_operation_id=new_op,
                 new_session_id=new_sess,
-                version="2.0.0-test",
+                build=TEST_BUILD,
             )
         )
         async with httpx.AsyncClient(
@@ -613,7 +617,7 @@ async def test_multi_turn_http_parity_and_domain_invariants(tmp_path: Path) -> N
                 clock=lambda: "2026-01-01T00:00:00+00:00",
                 new_operation_id=new_op,
                 new_session_id=new_sess,
-                version="2.0.0-test",
+                build=TEST_BUILD,
             )
         )
         state.turn_phase = 4
@@ -725,7 +729,7 @@ async def test_deepseek_provider_full_turn_parity_over_http(tmp_path: Path) -> N
                 clock=lambda: "2026-01-01T00:00:00+00:00",
                 new_operation_id=new_op,
                 new_session_id=new_sess,
-                version="2.0.0-test",
+                build=TEST_BUILD,
             )
         )
         async with httpx.AsyncClient(

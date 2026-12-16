@@ -23,6 +23,14 @@ tasks.register('copyPythonSources', Sync) {
     // Bytecode built for the desktop interpreter has the wrong magic number on
     // the device, and packaging metadata is dead weight inside the APK.
     exclude '**/__pycache__/**', '**/*.pyc', '**/*.egg-info/**'
+    // An APK carries no repository: stamp the commit so /version can say which code runs.
+    // The file sits inside backend_frontend, which Chaquopy extracts to real files.
+    doLast {
+        def sha = System.getenv("GITHUB_SHA")
+        if (sha) {
+            new File(stagedPythonRoot.get().asFile, "backend_frontend/version.txt").text = sha.trim() + "\n"
+        }
+    }
 }
 
 // Chaquopy can package an invalid .py and only reveal the error on the device.

@@ -511,7 +511,7 @@ def _scene_from_body(scene: SceneSpecBody) -> Scene:
 
 
 def create_app(deps: AppDependencies) -> FastAPI:
-    app = FastAPI(title="Alex Tavern", version=deps.version)
+    app = FastAPI(title="Alex Tavern", version=deps.build.commit)
     install_security(app, deps)
     _install_error_handlers(app)
     assets_store = type(deps.runtime.store)(deps.runtime.paths.assets_root)
@@ -523,7 +523,7 @@ def create_app(deps: AppDependencies) -> FastAPI:
 
     @app.get("/version")
     async def version() -> dict[str, JsonValue]:
-        return {"version": deps.version}
+        return {"commit": deps.build.commit, "debug": deps.build.debug}
 
     @app.get("/sessions")
     async def list_sessions() -> list[JsonValue]:

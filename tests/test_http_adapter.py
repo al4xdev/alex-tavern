@@ -16,6 +16,7 @@ from backend_logic.llm.evidence.journal.event.observer import JournalEvents
 from backend_logic.llm.providers.deepseek.definition import Provider as DeepSeek
 from backend_logic.llm.providers.llama_cpp.definition import Provider as Llama
 from backend_logic.runtime.application.contracts import ConfigurationBinding, RuntimeState
+from backend_logic.runtime.build.contracts import BuildInfo
 from backend_logic.runtime.config.active.run import run as select_active
 from backend_logic.runtime.config.decode.run import run as decode_config
 from backend_logic.runtime.config.defaults.run import run as defaults
@@ -31,13 +32,16 @@ class _NoopDebugLog:
         return None
 
 
+TEST_BUILD = BuildInfo(commit="test-commit", debug=False)
+
+
 def _deps(
     runtime: RuntimeState,
     *,
     clock: Callable[[], str],
     new_operation_id: Callable[[], str],
     new_session_id: Callable[[], str],
-    version: str = "2.0.0-test",
+    build: BuildInfo = TEST_BUILD,
 ) -> AppDependencies:
     """Bind the real journal event ports, exactly like server.open_app."""
     events = JournalEvents(store=runtime.store, locks=runtime.locks, recorded_at=clock)
@@ -48,7 +52,7 @@ def _deps(
         clock=clock,
         new_operation_id=new_operation_id,
         new_session_id=new_session_id,
-        version=version,
+        build=build,
     )
 
 
@@ -263,7 +267,7 @@ async def test_http_health_version_and_session_lifecycle(tmp_path: Path) -> None
                 clock=lambda: "2026-01-01T00:00:00+00:00",
                 new_operation_id=new_op,
                 new_session_id=new_sess,
-                version="2.0.0-test",
+                build=TEST_BUILD,
             )
         )
         async with httpx.AsyncClient(
@@ -276,7 +280,7 @@ async def test_http_health_version_and_session_lifecycle(tmp_path: Path) -> None
 
             version = await api.get("/version")
             assert version.status_code == 200
-            assert version.json() == {"version": "2.0.0-test"}
+            assert version.json() == {"commit": "test-commit", "debug": False}
 
             sessions_empty = await api.get("/sessions")
             assert sessions_empty.status_code == 200
@@ -441,7 +445,7 @@ async def test_http_error_mapping_and_compaction_routes(tmp_path: Path) -> None:
                 clock=lambda: "2026-01-01T00:00:00+00:00",
                 new_operation_id=new_op,
                 new_session_id=new_sess,
-                version="2.0.0-test",
+                build=TEST_BUILD,
             )
         )
         async with httpx.AsyncClient(

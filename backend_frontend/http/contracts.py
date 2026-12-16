@@ -11,6 +11,7 @@ from backend_logic.plugins.boot.contracts import BootReport
 from backend_logic.plugins.environment.contracts import WheelInstaller
 from backend_logic.plugins.space.host import SpaceHost
 from backend_logic.runtime.application.contracts import RuntimeState
+from backend_logic.runtime.build.contracts import UNKNOWN_BUILD, BuildInfo
 from backend_logic.sessions.compaction.contracts import Clock
 from backend_logic.sessions.setup.contracts import PresetLookup
 from backend_logic.sessions.turn.execute.contracts import TurnSinks
@@ -205,7 +206,7 @@ class AppDependencies:
     preset_lookup: PresetLookup | None = None
     access_token: str = ""
     static_dir: Path | None = None
-    version: str = "2.0.0-dev"
+    build: BuildInfo = UNKNOWN_BUILD
     # None: an application without the plugin platform (component apps); its plugin and
     # Experience routes answer 503. `server.open_app` always provides one.
     plugins: PluginPlatform | None = None

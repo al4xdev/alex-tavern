@@ -25,6 +25,8 @@ from backend_logic.runtime.application.contracts import Input as AppInput
 from backend_logic.runtime.application.contracts import RuntimeState
 from backend_logic.runtime.application.run import run as run_application
 from backend_logic.runtime.bootstrap.experience.contracts import Failure
+from backend_logic.runtime.build.contracts import UNKNOWN_BUILD, BuildInfo, BuildInput
+from backend_logic.runtime.build.run import run as read_build
 from backend_logic.runtime.paths import RuntimePaths
 
 from .app import create_app
@@ -91,7 +93,7 @@ async def open_app(
     assets_root: Path | None = None,
     static_dir: Path | None = None,
     client_factory: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
-    version: str = "2.0.0-dev",
+    build: BuildInfo = UNKNOWN_BUILD,
     boot: BootReport | None = None,
     spaces: SpaceHost | None = None,
     catalog_root: Path | None = None,
@@ -156,7 +158,7 @@ async def open_app(
             new_session_id=_new_id,
             access_token=secrets.token_urlsafe(32),
             static_dir=resolved_static,
-            version=version,
+            build=build,
             plugins=platform,
         )
         yield create_app(deps)
@@ -168,7 +170,7 @@ def build_app(
     assets_root: Path | None = None,
     static_dir: Path | None = None,
     client_factory: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
-    version: str = "2.0.0-dev",
+    build: BuildInfo = UNKNOWN_BUILD,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(outer: FastAPI) -> AsyncIterator[None]:
@@ -177,12 +179,12 @@ def build_app(
             assets_root=assets_root,
             static_dir=static_dir,
             client_factory=client_factory,
-            version=version,
+            build=build,
         ) as inner:
             outer.mount("/", inner)
             yield
 
-    return FastAPI(title="Alex Tavern", version=version, lifespan=lifespan)
+    return FastAPI(title="Alex Tavern", version=build.commit, lifespan=lifespan)
 
 
 async def _serve(
@@ -195,7 +197,18 @@ async def _serve(
 ) -> bool:
     """Serve until stopped; True when a restart was requested."""
     restart = ServerRestart()
-    async with open_app(data_root=data_root, boot=boot, spaces=spaces, restart=restart) as app:
+    # The checkout root; a packaged build (no .git) is identified by the CI-stamped version.txt.
+    root = Path(__file__).resolve().parents[2]
+    build = read_build(
+        BuildInput(
+            repo_root=root,
+            stamp_dirs=(root, root / "backend_frontend"),
+            debug_env=os.environ.get("DEBUG", ""),
+        )
+    )
+    async with open_app(
+        data_root=data_root, boot=boot, spaces=spaces, restart=restart, build=build
+    ) as app:
         server = uvicorn.Server(uvicorn.Config(app, host=host, port=port))
         restart.attach(server)
         await server.serve()
@@ -218,7 +231,11 @@ def main(
     if data_root is None:
         raw_data_dir = os.environ.get("ROLEPLAY_DATA_DIR")
         data_root = Path(raw_data_dir) if raw_data_dir else None
-    restarted = asyncio.run(_serve(host, port, data_root=data_root, boot=boot, spaces=spaces))
+    try:
+        restarted = asyncio.run(_serve(host, port, data_root=data_root, boot=boot, spaces=spaces))
+    except KeyboardInterrupt:
+        # uvicorn already shut down gracefully on the signal; only the traceback is noise.
+        return 0
     return RESTART_EXIT_CODE if restarted else 0
 
 

@@ -55,8 +55,9 @@ behavior and is deliberately not guaranteed.
 With exactly one authorized device connected, the original repository's
 `android-apk-lab` `adb-smoke.sh` helper (not reconstructed here) installs with `adb install -r`, launches with the real
 MAIN/LAUNCHER intent, forwards port 8889, checks `/health` and `/version`, and
-captures the PID, package state, bootstrap log and a screenshot. The rebuilt
-`/version` reports the application version only; no build commit is stamped.
+captures the PID, package state, bootstrap log and a screenshot. `/version`
+reports `{commit, debug}`: the build commit comes from `backend_frontend/version.txt`, which Gradle
+writes from `GITHUB_SHA` when staging (an APK has no `.git`).
 
 Release publication still requires the owner's durable upload key, Play App
 Signing setup, store metadata, policy declarations and track testing.
